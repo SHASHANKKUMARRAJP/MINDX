@@ -113,10 +113,33 @@ export const fetchBuilderSuggestions = async (category = 'All') => {
     const { data } = await api.get('/builder-suggestions', { params: { category } })
     return data
   } catch (err) {
-    return [
-      { id: 1, title: 'AI Knowledge Dashboard', prompt: 'Build an interactive analytics dashboard for AI model outputs', category: 'Dashboard' },
-      { id: 2, title: 'Smart Task Kanban', prompt: 'Build a drag and drop productivity Kanban board with dark glass styling', category: 'Productivity' }
-    ]
+    return {
+      category,
+      suggestions: [
+        {
+          id: 'fallback-1',
+          name: 'SaaS AI Startup Landing Site',
+          category: 'AI/ML',
+          description: 'Complete multi-section AI SaaS website with interactive pricing toggle, live demo, FAQ accordion, and signup modal.',
+          problem_solved: 'Launches a conversion-ready startup site in seconds.',
+          key_features: ['Interactive Pricing', 'Live Demo', 'FAQ Accordion'],
+          difficulty: 'Intermediate',
+          why_useful: 'Ready-to-deploy product landing experience.',
+          prompt: 'Build a complete SaaS AI startup website with interactive monthly/annual pricing toggle, live demo widget, FAQ accordion, and signup modal.',
+        },
+        {
+          id: 'fallback-2',
+          name: 'Modern E-Commerce Storefront',
+          category: 'E-commerce',
+          description: 'Full online store with category filters, live search, quick-view modal, and working shopping cart drawer.',
+          problem_solved: 'Provides a complete interactive shopping flow.',
+          key_features: ['Category Filters', 'Live Search', 'Shopping Cart Drawer'],
+          difficulty: 'Intermediate',
+          why_useful: 'Complete storefront with real cart calculations.',
+          prompt: 'Create a modern e-commerce store website with category filters, search bar, product quick-view modal, and working shopping cart drawer with checkout.',
+        },
+      ],
+    }
   }
 }
 

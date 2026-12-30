@@ -137,6 +137,50 @@ def _generate_with_fallback(contents, temperature: float = 0.2):
 
 
 
+def _generate_raw_with_fallback(contents, temperature: float = 0.35, max_output_tokens: int = 8192):
+    """Invoke Gemini without JSON mime-type constraint (ideal for full raw HTML/CSS/JS websites)."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY environment variable is missing")
+
+    try:
+        genai.configure(api_key=api_key)
+    except Exception as e:
+        print(f"[Gemini Service Warning] genai.configure error: {e}")
+
+    discovered = _get_available_models()
+    preferred_models = [
+        "gemini-2.0-flash",
+        "models/gemini-2.0-flash",
+        "gemini-1.5-pro",
+        "models/gemini-1.5-pro",
+        "gemini-1.5-flash",
+        "models/gemini-1.5-flash",
+    ]
+    to_try = [m for m in preferred_models if m in discovered]
+    for m in discovered:
+        if m not in to_try:
+            to_try.append(m)
+    for m in preferred_models:
+        if m not in to_try:
+            to_try.append(m)
+
+    gen_config = genai.GenerationConfig(
+        temperature=temperature,
+        max_output_tokens=max_output_tokens,
+    )
+    last_error = None
+    for model_name in to_try:
+        try:
+            model = genai.GenerativeModel(model_name, generation_config=gen_config)
+            res = model.generate_content(contents)
+            print(f"[Gemini Service Raw] Success with '{model_name}'")
+            return res
+        except Exception as err:
+            last_error = err
+    raise RuntimeError(f"API call failed (check GEMINI_API_KEY validity). Last error: {last_error}")
+
+
 def _safe_json_parse(text: str) -> dict:
     """Extract JSON from a Gemini response with multi-level repair fallbacks."""
     if not text or not text.strip():
@@ -1452,60 +1496,102 @@ def _build_fallback_app(prompt: str, history: Optional[list] = None) -> dict:
 
 
 async def generate_app(prompt: str, history: Optional[list] = None) -> dict:
+    format_instructions = """
+OUTPUT FORMAT (follow this exact delimiter format — do NOT wrap the HTML in JSON):
+===APP_NAME===
+Short Descriptive Website Name
+===DESCRIPTION===
+1-2 sentence summary of the website and its interactive features
+===TECH_STACK===
+HTML5, CSS3, Vanilla ES6 JS, Responsive Grid
+===CODE===
+<!DOCTYPE html>
+<html lang="en">
+...COMPLETE standalone HTML, CSS (<style>), and JavaScript (<script>)...
+</html>"""
+
     if history:
         prev_code = history[-1].get("code", "") if isinstance(history[-1], dict) else ""
         full_prompt = f"""{APP_BUILDER_SYSTEM}
+{format_instructions}
 
-Previous generated code:
+Previous generated website code:
 {prev_code}
 
 User follow-up instruction: {prompt}
-Update and improve the complete website code based on the instruction above. Keep all existing working features intact."""
+Update and improve the complete website code based on the instruction above while keeping all existing working features intact."""
     else:
-        full_prompt = f"{APP_BUILDER_SYSTEM}\n\nUser request: {prompt}"
+        full_prompt = f"{APP_BUILDER_SYSTEM}\n{format_instructions}\n\nUser request: {prompt}"
 
     try:
         response = await asyncio.wait_for(
-            asyncio.to_thread(_generate_with_fallback, full_prompt, 0.3),
-            timeout=50.0,
+            asyncio.to_thread(_generate_raw_with_fallback, full_prompt, 0.35, 8192),
+            timeout=55.0,
         )
-        raw_text = response.text or ""
-        parsed = _extract_json(raw_text)
+        raw_text = (response.text or "").strip()
 
-        # If JSON parsing failed on a huge HTML block, rescue the raw HTML directly
-        if not (isinstance(parsed, dict) and parsed.get("code")):
-            html_match = re.search(r"(<!DOCTYPE\s+html[\s\S]*?</html>)", raw_text, re.IGNORECASE)
+        # 1. Preferred delimiter format extraction (no JSON escaping bugs!)
+        code_str = ""
+        app_name = _get_fallback_app_title(prompt)
+        description = f"Interactive website built for: {prompt[:100]}"
+        tech_stack = ["HTML5", "CSS3", "Vanilla ES6 JS", "Responsive Layout"]
+
+        if "===CODE===" in raw_text:
+            parts = raw_text.split("===CODE===", 1)
+            meta_part = parts[0]
+            code_part = parts[1].strip()
+            # Strip optional markdown code fences around HTML
+            fence = re.search(r"```(?:html)?\s*([\s\S]*?)```", code_part, re.IGNORECASE)
+            if fence:
+                code_part = fence.group(1).strip()
+            html_m = re.search(r"(<!DOCTYPE\s+html[\s\S]*?</html>|<html[\s\S]*?</html>)", code_part, re.IGNORECASE)
+            code_str = html_m.group(1).strip() if html_m else code_part
+
+            name_m = re.search(r"===APP_NAME===\s*([^\n=]+)", meta_part)
+            if name_m and name_m.group(1).strip():
+                app_name = name_m.group(1).strip()
+            desc_m = re.search(r"===DESCRIPTION===\s*([\s\S]*?)(?====|$)", meta_part)
+            if desc_m and desc_m.group(1).strip():
+                description = desc_m.group(1).strip()
+            stack_m = re.search(r"===TECH_STACK===\s*([^\n=]+)", meta_part)
+            if stack_m and stack_m.group(1).strip():
+                tech_stack = [t.strip() for t in stack_m.group(1).split(",") if t.strip()][:5]
+
+        # 2. Fallback: raw HTML anywhere in response
+        if not code_str:
+            html_match = re.search(r"(<!DOCTYPE\s+html[\s\S]*?</html>|<html[\s\S]*?</html>)", raw_text, re.IGNORECASE)
             if html_match:
-                title_match = re.search(r"<title>(.*?)</title>", html_match.group(1), re.IGNORECASE | re.DOTALL)
-                app_title = title_match.group(1).strip() if title_match else _get_fallback_app_title(prompt)
-                return {
-                    "app_name": app_title,
-                    "description": f"Generated interactive website for: {prompt[:100]}",
-                    "components": [
-                        {"name": "Navigation", "purpose": "Responsive header and navigation", "props": []},
-                        {"name": "MainExperience", "purpose": "Core interactive website sections", "props": []},
-                    ],
-                    "code": html_match.group(1).strip(),
-                    "tech_stack": ["HTML5", "CSS3", "Vanilla ES6 JS"],
-                    "preview_hint": "Full interactive website generated.",
-                }
+                candidate = html_match.group(1).strip()
+                # If it was accidentally JSON-escaped, unescape cleanly
+                if '\\"' in candidate and '\\n' in candidate:
+                    candidate = candidate.replace('\\n', '\n').replace('\\t', '\t').replace('\\"', '"').replace("\\'", "'")
+                code_str = candidate
+                t_m = re.search(r"<title>(.*?)</title>", code_str, re.IGNORECASE | re.DOTALL)
+                if t_m and t_m.group(1).strip():
+                    app_name = t_m.group(1).strip()
 
-        if isinstance(parsed, dict) and parsed.get("code"):
-            comps = []
-            for c in (parsed.get("components") or []):
-                if isinstance(c, dict) and c.get("name"):
-                    comps.append({
-                        "name": str(c.get("name")),
-                        "purpose": str(c.get("purpose") or "UI module"),
-                        "props": [str(p) for p in (c.get("props") or [])],
-                    })
+        # 3. Fallback: JSON response
+        if not code_str:
+            parsed = _extract_json(raw_text)
+            if isinstance(parsed, dict) and parsed.get("code"):
+                code_str = str(parsed.get("code"))
+                app_name = str(parsed.get("app_name") or app_name)
+                description = str(parsed.get("description") or description)
+                tech_stack = [str(t) for t in (parsed.get("tech_stack") or tech_stack)]
+
+        if code_str and ("<html" in code_str.lower() or "<!doctype" in code_str.lower() or "<body" in code_str.lower()):
             return {
-                "app_name": str(parsed.get("app_name") or _get_fallback_app_title(prompt)),
-                "description": str(parsed.get("description") or f"Interactive website built for: {prompt[:100]}"),
-                "components": comps,
-                "code": str(parsed.get("code")),
-                "tech_stack": [str(t) for t in (parsed.get("tech_stack") or ["HTML5", "CSS3", "JavaScript"])],
-                "preview_hint": str(parsed.get("preview_hint") or "Interactive website ready for preview."),
+                "app_name": app_name,
+                "description": description,
+                "components": [
+                    {"name": "Navigation", "purpose": "Sticky responsive header & mobile menu", "props": ["links"]},
+                    {"name": "HeroSection", "purpose": "Primary showcase & interactive CTA", "props": ["headline"]},
+                    {"name": "InteractiveExperience", "purpose": "Live stateful controls, filters & forms", "props": ["state"]},
+                    {"name": "Footer", "purpose": "Navigation links & newsletter", "props": ["brand"]},
+                ],
+                "code": code_str,
+                "tech_stack": tech_stack,
+                "preview_hint": f"Complete interactive website for {app_name} ready in Live Sandbox.",
             }
     except Exception as e:
         print(f"[Gemini Service generate_app] API call failed: {e}. Utilizing fallback website generator.")
