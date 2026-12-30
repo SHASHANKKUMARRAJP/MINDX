@@ -11,7 +11,8 @@ const MODULE_SHOWCASE = [
     badge: 'Vision Engine',
     badgeColor: '#00d4ff',
     icon: '◎',
-    image: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=1200&q=80',
+    image: '/images/reality-scanner.jpg',
+    fallbackImage: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=1200&q=80',
     desc: 'Scan physical objects, analyze 3D scene spatial geometry, and generate high-precision bounding overlays with native vision detection.',
     features: [
       '1:1 Spatial Bounding Box Alignment',
@@ -28,7 +29,8 @@ const MODULE_SHOWCASE = [
     badge: 'Code Engine',
     badgeColor: '#ec4899',
     icon: '◈',
-    image: 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1200&q=80',
+    image: '/images/app-builder.jpg',
+    fallbackImage: 'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1200&q=80',
     desc: 'Transform raw text ideas or public GitHub URLs into live working single-page web applications rendered in interactive sandboxed iframes.',
     features: [
       '3-Mode Generator (Prompt, Discover, GitHub)',
@@ -45,7 +47,8 @@ const MODULE_SHOWCASE = [
     badge: 'Debug Mentor',
     badgeColor: '#10b981',
     icon: '◉',
-    image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1200&q=80',
+    image: '/images/project-verify.jpg',
+    fallbackImage: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1200&q=80',
     desc: 'Upload any hardware circuit, breadboard, PCB, or software/app screenshot to pinpoint issues and get step-by-step guided solutions with live mentor chat.',
     features: [
       'EEE / ECE Hardware & Circuit Fault Diagnosis',
@@ -350,7 +353,12 @@ export default function LandingPage() {
                   <img
                     src={mod.image}
                     alt={mod.title}
-                    className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700 opacity-80"
+                    onError={e => {
+                      if (mod.fallbackImage && e.currentTarget.src !== mod.fallbackImage) {
+                        e.currentTarget.src = mod.fallbackImage
+                      }
+                    }}
+                    className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700 opacity-85"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#040810] via-black/40 to-transparent" />
                   
@@ -432,7 +440,12 @@ export default function LandingPage() {
                 <img
                   src={mod.image}
                   alt={mod.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 opacity-80"
+                  onError={e => {
+                    if (mod.fallbackImage && e.currentTarget.src !== mod.fallbackImage) {
+                      e.currentTarget.src = mod.fallbackImage
+                    }
+                  }}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 opacity-85"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#040810] via-black/30 to-transparent" />
                 <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between text-xs font-outfit text-white font-600">
