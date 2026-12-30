@@ -474,6 +474,20 @@ export const generateNotebookFlashcards = async (sourceContext = '', nodes = [],
   return data
 }
 
+export const generateNotebookQuiz = async (sourceContext = '', nodes = [], summary = '', keyThemes = [], difficulty = 'mixed') => {
+  const form = new FormData()
+  form.append('source_context', sourceContext || '')
+  form.append('nodes_json', JSON.stringify(nodes || []))
+  form.append('summary', summary || '')
+  form.append('key_themes_json', JSON.stringify(keyThemes || []))
+  form.append('difficulty', difficulty || 'mixed')
+  const { data } = await api.post('/notebook/quiz', form)
+  if (!data || !Array.isArray(data.questions) || !data.questions.length) {
+    throw new Error('Invalid quiz response from backend')
+  }
+  return data
+}
+
 // ── GitHub Repository Analysis ──────────────────────────────────
 export const analyzeGithubRepo = async (repoUrl) => {
   const form = new FormData()

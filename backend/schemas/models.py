@@ -257,6 +257,23 @@ class NotebookFlashcardsResponse(BaseModel):
     total_cards: int
 
 
+class QuizQuestionItem(BaseModel):
+    question_number: int
+    topic: str = "Core Concept"
+    difficulty: str = "Medium"      # Easy | Medium | Hard
+    question_type: str = "Conceptual"  # Conceptual | Scenario | Application | Comparison | Troubleshooting
+    question: str
+    options: List[str]              # 4 distinct choices
+    correct_index: int              # 0..3
+    explanation: str
+
+
+class NotebookQuizResponse(BaseModel):
+    quiz_title: str
+    questions: List[QuizQuestionItem]
+    total_questions: int
+
+
 # ── GitHub Repository Analysis ──────────────────────────────────
 class GithubImportantFile(BaseModel):
     path: str

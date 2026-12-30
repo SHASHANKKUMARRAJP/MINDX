@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useDropzone } from 'react-dropzone'
-import { generalAnalyze, buildNotebook, notebookAction, notebookChat, generateNotebookSlides, generateNotebookFlashcards, analyzeGithubRepo, askGithubRepo, extractKnowledge } from '../services/api'
+import { generalAnalyze, buildNotebook, notebookAction, notebookChat, generateNotebookSlides, generateNotebookFlashcards, generateNotebookQuiz, analyzeGithubRepo, askGithubRepo, extractKnowledge } from '../services/api'
 import NotebookContextPanel from '../components/NotebookContextPanel'
 import NotebookGraph from '../components/NotebookGraph'
 import KnowledgeGraph from '../components/KnowledgeGraph'
@@ -980,102 +980,332 @@ function FlashcardsView({ nodes = [], edges = [], summary = '', keyThemes = [], 
   )
 }
 
-function QuizView({ nodes = [] }) {
+function QuizView({ nodes = [], summary = '', keyThemes = [], sourceCtx = '', aiQuiz = null, setAiQuiz = null }) {
   const [qIndex, setQIndex] = useState(0)
-  const [selectedOpt, setSelectedOpt] = useState(null)
+  const [selectedIdx, setSelectedIdx] = useState(null)
   const [score, setScore] = useState(0)
   const [answered, setAnswered] = useState(false)
+  const [difficulty, setDifficulty] = useState('mixed')
+  const [generating, setGenerating] = useState(false)
+  const [genErr, setGenErr] = useState(null)
+  const [missed, setMissed] = useState([])
 
-  const questions = useMemo(() => {
-    return nodes.map((n, i) => {
-      const distractors = nodes.filter(x => x.id !== n.id).map(x => x.description || x.title).slice(0, 3)
-      const options = [n.description || 'Primary concept principle', ...distractors]
-      const sortedOptions = [...options].sort(() => 0.5 - (i % 2))
+  // Instant fallback questions if backend hasn't finished yet
+  const fallbackQuestions = useMemo(() => {
+    const safeNodes = Array.isArray(nodes) ? nodes : []
+    return safeNodes.slice(0, 8).map((n, i) => {
+      const others = safeNodes.filter(x => x.id !== n.id)
+      const distractors = [
+        others[0]?.description || 'Operates independently without interacting with core modules',
+        others[1]?.description || 'Functions purely as static administrative metadata',
+        'Applies only when all other system layers are disabled',
+      ]
+      const cIdx = i % 4
+      const opts = [...distractors]
+      opts.splice(cIdx, 0, n.description || `Core mechanism of ${n.title}`)
       return {
-        concept: n.title,
-        correct: n.description || 'Primary concept principle',
-        options: sortedOptions
+        question_number: i + 1,
+        topic: n.type || 'Concept',
+        difficulty: 'Medium',
+        question_type: 'Conceptual',
+        question: `How does "${n.title}" function within the uploaded subject framework?`,
+        options: opts.slice(0, 4),
+        correct_index: cIdx,
+        explanation: `${n.title}: ${n.description || 'Core concept from the source document.'}`,
       }
     })
   }, [nodes])
 
+  const generateProQuiz = useCallback(async (diffOverride = null) => {
+    if (!nodes?.length && !sourceCtx) return
+    const targetDiff = diffOverride || difficulty
+    setGenerating(true)
+    setGenErr(null)
+    try {
+      const data = await generateNotebookQuiz(sourceCtx, nodes, summary, keyThemes, targetDiff)
+      if (setAiQuiz) setAiQuiz(data)
+      setQIndex(0)
+      setSelectedIdx(null)
+      setScore(0)
+      setAnswered(false)
+      setMissed([])
+    } catch (err) {
+      setGenErr(err.response?.data?.detail || err.message || 'Could not generate AI quiz — showing baseline questions.')
+    } finally {
+      setGenerating(false)
+    }
+  }, [sourceCtx, nodes, summary, keyThemes, difficulty, setAiQuiz])
+
+  useEffect(() => {
+    if (!aiQuiz && !generating && !genErr && (nodes?.length > 0 || sourceCtx)) {
+      generateProQuiz()
+    }
+  }, [aiQuiz, generating, genErr, nodes, sourceCtx, generateProQuiz])
+
+  const questions = aiQuiz?.questions?.length ? aiQuiz.questions : fallbackQuestions
   if (!questions.length) return null
   const current = questions[qIndex]
+  const isFinished = qIndex >= questions.length
 
-  const handleSelect = (opt) => {
-    if (answered) return
-    setSelectedOpt(opt)
+  const handleSelect = (idx) => {
+    if (answered || isFinished) return
+    setSelectedIdx(idx)
     setAnswered(true)
-    if (opt === current.correct) {
+    if (idx === current.correct_index) {
       setScore(s => s + 1)
+    } else {
+      setMissed(prev => [
+        ...prev,
+        {
+          question: current.question,
+          yourAnswer: current.options[idx],
+          correctAnswer: current.options[current.correct_index],
+          explanation: current.explanation,
+        },
+      ])
     }
   }
 
   const handleNext = () => {
-    setSelectedOpt(null)
+    setSelectedIdx(null)
     setAnswered(false)
     setQIndex(i => i + 1)
   }
 
+  const letters = ['A', 'B', 'C', 'D']
+  const diffStyle = {
+    Easy:   { color: '#34d399', bg: 'rgba(16,185,129,0.14)', border: 'rgba(16,185,129,0.35)' },
+    Medium: { color: '#fbbf24', bg: 'rgba(245,158,11,0.14)', border: 'rgba(245,158,11,0.35)' },
+    Hard:   { color: '#f87171', bg: 'rgba(239,68,68,0.14)', border: 'rgba(239,68,68,0.35)' },
+  }[current?.difficulty] || { color: '#38bdf8', bg: 'rgba(0,212,255,0.14)', border: 'rgba(0,212,255,0.35)' }
+
   return (
-    <div style={{ padding: 24, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: '#040810', color: 'white' }}>
-      <div style={{ width: '100%', maxWidth: 600, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(0,212,255,0.2)', borderRadius: 20, padding: 28 }}>
-        {qIndex < questions.length ? (
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <span style={{ padding: '3px 10px', borderRadius: 99, fontSize: 11, background: 'rgba(245,158,11,0.15)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.3)', fontFamily: 'Outfit', fontWeight: 700 }}>
-                🎯 QUIZ ({qIndex + 1} / {questions.length})
+    <div style={{ padding: '14px 12px', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', background: 'radial-gradient(circle at 50% 25%, rgba(245,158,11,0.08) 0%, #040810 100%)', color: 'white', overflowY: 'auto', gap: 12 }}>
+      <div style={{ width: '100%', maxWidth: 720, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {/* Top Controls */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ padding: '3px 10px', borderRadius: 99, fontSize: 11, background: 'rgba(245,158,11,0.15)', color: '#fbbf24', border: '1px solid rgba(245,158,11,0.3)', fontFamily: 'Outfit', fontWeight: 700 }}>
+              🎯 PRO ASSESSMENT
+            </span>
+            {aiQuiz ? (
+              <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 10, background: 'rgba(16,185,129,0.15)', color: '#34d399', border: '1px solid rgba(16,185,129,0.3)', fontFamily: 'Outfit', fontWeight: 600 }}>
+                ✦ Scenario &amp; Concept Exam
               </span>
-              <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)', fontFamily: 'Outfit' }}>Score: {score}</span>
-            </div>
-
-            <h3 style={{ fontFamily: 'Outfit', fontWeight: 800, fontSize: 20, marginBottom: 16 }}>
-              Which definition best describes <span style={{ color: '#00d4ff' }}>"{current.concept}"</span>?
-            </h3>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 20 }}>
-              {current.options.map((opt, idx) => {
-                const isCorrect = opt === current.correct
-                const isSelected = selectedOpt === opt
-                let bg = 'rgba(255,255,255,0.04)'
-                let border = 'rgba(255,255,255,0.08)'
-
-                if (answered) {
-                  if (isCorrect) { bg = 'rgba(16,185,129,0.2)'; border = '#10b981' }
-                  else if (isSelected) { bg = 'rgba(239,68,68,0.2)'; border = '#ef4444' }
-                }
-
-                return (
-                  <button key={idx} onClick={() => handleSelect(opt)} disabled={answered}
-                    style={{ padding: 14, borderRadius: 12, background: bg, border: `1px solid ${border}`, color: 'white', textAlign: 'left', fontSize: 13, fontFamily: 'Inter', cursor: answered ? 'default' : 'pointer', transition: 'all 0.2s' }}>
-                    {opt}
-                  </button>
-                )
-              })}
-            </div>
-
-            {answered && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 13, fontWeight: 700, color: selectedOpt === current.correct ? '#34d399' : '#f87171', fontFamily: 'Outfit' }}>
-                  {selectedOpt === current.correct ? '✓ Correct!' : '✗ Incorrect choice'}
-                </span>
-                <button onClick={handleNext}
-                  style={{ padding: '8px 20px', borderRadius: 10, background: 'linear-gradient(135deg,#00d4ff,#7c3aed)', border: 'none', color: 'white', fontFamily: 'Outfit', fontWeight: 700, cursor: 'pointer' }}>
-                  Next Question →
-                </button>
-              </div>
-            )}
+            ) : generating ? (
+              <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 10, background: 'rgba(124,58,237,0.2)', color: '#c4b5fd', border: '1px solid rgba(124,58,237,0.35)', fontFamily: 'Outfit', fontWeight: 600 }}>
+                Crafting professional questions…
+              </span>
+            ) : null}
           </div>
-        ) : (
-          <div style={{ textAlign: 'center', padding: 20 }}>
-            <h2 style={{ fontFamily: 'Outfit', fontWeight: 900, fontSize: 28, color: '#00d4ff', marginBottom: 10 }}>Quiz Complete! 🎉</h2>
-            <p style={{ fontSize: 16, color: 'rgba(255,255,255,0.8)', marginBottom: 20 }}>Your Score: <strong style={{ color: '#34d399' }}>{score}</strong> / {questions.length} ({Math.round((score / questions.length) * 100)}%)</p>
-            <button onClick={() => { setQIndex(0); setScore(0); setAnswered(false); setSelectedOpt(null) }}
-              style={{ padding: '10px 24px', borderRadius: 12, background: 'linear-gradient(135deg,#00d4ff,#7c3aed)', border: 'none', color: 'white', fontFamily: 'Outfit', fontWeight: 700, cursor: 'pointer' }}>
-              ↺ Retake Quiz
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+            {['mixed', 'medium', 'hard'].map(d => (
+              <button
+                key={d}
+                type="button"
+                disabled={generating}
+                onClick={() => { setDifficulty(d); generateProQuiz(d) }}
+                style={{
+                  padding: '4px 9px',
+                  borderRadius: 7,
+                  fontSize: 11,
+                  fontFamily: 'Outfit',
+                  fontWeight: 600,
+                  textTransform: 'capitalize',
+                  cursor: generating ? 'wait' : 'pointer',
+                  background: difficulty === d ? 'rgba(0,212,255,0.2)' : 'rgba(255,255,255,0.05)',
+                  border: `1px solid ${difficulty === d ? 'rgba(0,212,255,0.45)' : 'rgba(255,255,255,0.1)'}`,
+                  color: difficulty === d ? '#7dd3fc' : 'rgba(255,255,255,0.6)',
+                }}
+              >
+                {d}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => generateProQuiz()}
+              style={{ padding: '4px 10px', borderRadius: 7, background: 'rgba(124,58,237,0.18)', border: '1px solid rgba(124,58,237,0.35)', color: '#c4b5fd', fontSize: 11, fontFamily: 'Outfit', fontWeight: 600, cursor: generating ? 'wait' : 'pointer' }}
+            >
+              {generating ? '⏳…' : '↻ New Questions'}
             </button>
           </div>
+        </div>
+
+        {genErr && (
+          <div style={{ padding: '7px 12px', borderRadius: 10, background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.28)', fontSize: 11.5, color: '#fcd34d', fontFamily: 'Outfit' }}>
+            ⚠ {genErr}
+          </div>
         )}
+
+        {/* Quiz Card */}
+        <div style={{ width: '100%', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(0,212,255,0.22)', borderRadius: 20, padding: '20px 18px', boxShadow: '0 20px 55px rgba(0,0,0,0.55)' }}>
+          {!isFinished ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Question Meta Row */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 11, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, color: '#38bdf8' }}>
+                    Q{qIndex + 1}/{questions.length}
+                  </span>
+                  <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 10.5, background: 'rgba(124,58,237,0.18)', color: '#ddd6fe', border: '1px solid rgba(124,58,237,0.35)', fontFamily: 'Outfit', fontWeight: 600 }}>
+                    {current.question_type || 'Scenario'}
+                  </span>
+                  <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 10.5, background: 'rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.7)', fontFamily: 'Outfit' }}>
+                    {current.topic}
+                  </span>
+                  <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 10.5, background: diffStyle.bg, color: diffStyle.color, border: `1px solid ${diffStyle.border}`, fontFamily: 'Outfit', fontWeight: 700 }}>
+                    {current.difficulty}
+                  </span>
+                </div>
+                <span style={{ fontSize: 12, color: '#34d399', fontFamily: 'Outfit', fontWeight: 700 }}>
+                  Score: {score}
+                </span>
+              </div>
+
+              {/* Progress Bar */}
+              <div style={{ width: '100%', height: 4, borderRadius: 99, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+                <div style={{ width: `${Math.round(((qIndex + (answered ? 1 : 0)) / questions.length) * 100)}%`, height: '100%', background: 'linear-gradient(90deg, #f59e0b, #00d4ff)', transition: 'width 0.3s ease' }} />
+              </div>
+
+              {/* Question Prompt */}
+              <h3 style={{ fontFamily: 'Outfit', fontWeight: 700, fontSize: 'clamp(16px, 2.5vw, 19px)', lineHeight: 1.45, color: 'rgba(255,255,255,0.95)', margin: 0 }}>
+                {current.question}
+              </h3>
+
+              {/* Options */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                {current.options.map((opt, idx) => {
+                  const isCorrect = idx === current.correct_index
+                  const isSelected = selectedIdx === idx
+                  let bg = 'rgba(255,255,255,0.04)'
+                  let border = 'rgba(255,255,255,0.1)'
+                  let badgeBg = 'rgba(255,255,255,0.08)'
+                  let badgeColor = 'rgba(255,255,255,0.7)'
+
+                  if (answered) {
+                    if (isCorrect) {
+                      bg = 'rgba(16,185,129,0.18)'; border = '#10b981'
+                      badgeBg = '#10b981'; badgeColor = '#04120c'
+                    } else if (isSelected) {
+                      bg = 'rgba(239,68,68,0.18)'; border = '#ef4444'
+                      badgeBg = '#ef4444'; badgeColor = '#ffffff'
+                    }
+                  }
+
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => handleSelect(idx)}
+                      disabled={answered}
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 12,
+                        background: bg,
+                        border: `1px solid ${border}`,
+                        color: 'rgba(255,255,255,0.9)',
+                        textAlign: 'left',
+                        fontSize: 13,
+                        fontFamily: 'Inter',
+                        lineHeight: 1.5,
+                        cursor: answered ? 'default' : 'pointer',
+                        transition: 'all 0.2s',
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 10,
+                      }}
+                    >
+                      <span style={{ width: 22, height: 22, borderRadius: 6, background: badgeBg, color: badgeColor, fontSize: 11, fontFamily: 'JetBrains Mono, monospace', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 1 }}>
+                        {letters[idx] || idx + 1}
+                      </span>
+                      <span style={{ flex: 1 }}>{opt}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* Explanation Box after answering */}
+              {answered && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+                >
+                  <div style={{
+                    padding: '12px 14px',
+                    borderRadius: 12,
+                    background: selectedIdx === current.correct_index ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)',
+                    border: `1px solid ${selectedIdx === current.correct_index ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.35)'}`,
+                  }}>
+                    <p style={{ fontSize: 12.5, fontWeight: 700, color: selectedIdx === current.correct_index ? '#34d399' : '#fca5a5', fontFamily: 'Outfit', marginBottom: 4 }}>
+                      {selectedIdx === current.correct_index
+                        ? '✓ Correct!'
+                        : `✗ Incorrect — Correct answer is ${letters[current.correct_index]}`}
+                    </p>
+                    <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.85)', lineHeight: 1.55, fontFamily: 'Inter', margin: 0 }}>
+                      {current.explanation}
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      onClick={handleNext}
+                      style={{ padding: '9px 20px', borderRadius: 10, background: 'linear-gradient(135deg,#00d4ff,#7c3aed)', border: 'none', color: 'white', fontFamily: 'Outfit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
+                    >
+                      {qIndex === questions.length - 1 ? 'Finish Assessment →' : 'Next Question →'}
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </div>
+          ) : (
+            <div style={{ textAlign: 'center', padding: '12px 4px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div>
+                <h2 style={{ fontFamily: 'Outfit', fontWeight: 900, fontSize: 26, color: '#00d4ff', marginBottom: 6 }}>
+                  Assessment Complete!
+                </h2>
+                <p style={{ fontSize: 15, color: 'rgba(255,255,255,0.85)', margin: 0 }}>
+                  Final Score: <strong style={{ color: '#34d399' }}>{score}</strong> / {questions.length} ({Math.round((score / questions.length) * 100)}%)
+                </p>
+              </div>
+
+              {missed.length > 0 && (
+                <div style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 260, overflowY: 'auto' }}>
+                  <p style={{ fontSize: 11, fontFamily: 'Outfit', fontWeight: 700, color: '#fca5a5', textTransform: 'uppercase', letterSpacing: '0.07em', margin: 0 }}>
+                    Review Missed Questions ({missed.length})
+                  </p>
+                  {missed.map((m, i) => (
+                    <div key={i} style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.22)', fontSize: 12, lineHeight: 1.5 }}>
+                      <p style={{ fontWeight: 700, color: 'white', fontFamily: 'Outfit', marginBottom: 4 }}>{m.question}</p>
+                      <p style={{ color: '#34d399', margin: '0 0 3px' }}>✓ Correct: {m.correctAnswer}</p>
+                      <p style={{ color: 'rgba(255,255,255,0.72)', margin: 0 }}>{m.explanation}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => { setQIndex(0); setScore(0); setAnswered(false); setSelectedIdx(null); setMissed([]) }}
+                  style={{ padding: '9px 18px', borderRadius: 10, background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.18)', color: 'white', fontFamily: 'Outfit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
+                >
+                  ↺ Retry Same Set
+                </button>
+                <button
+                  type="button"
+                  onClick={() => generateProQuiz()}
+                  style={{ padding: '9px 18px', borderRadius: 10, background: 'linear-gradient(135deg,#00d4ff,#7c3aed)', border: 'none', color: 'white', fontFamily: 'Outfit', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
+                >
+                  ✦ Generate Fresh Questions
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -1212,9 +1442,10 @@ function NotebookWorkspace({ files, onClose }) {
   const [sourceCtx, setSourceCtx] = useState('')
   const [aiSlidesDeck, setAiSlidesDeck] = useState(null)
   const [aiFlashcardsDeck, setAiFlashcardsDeck] = useState(null)
+  const [aiQuizData, setAiQuizData] = useState(null)
 
   const doBuild = async () => {
-    setBuilding(true); setBuildErr(null); setGraphData(null); setAiSlidesDeck(null); setAiFlashcardsDeck(null)
+    setBuilding(true); setBuildErr(null); setGraphData(null); setAiSlidesDeck(null); setAiFlashcardsDeck(null); setAiQuizData(null)
     setSelectedNode(null); setAiResponse(null); setChatMsgs([])
     try {
       const d = await buildNotebook(files)
@@ -1312,7 +1543,7 @@ function NotebookWorkspace({ files, onClose }) {
 
         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
           {hasGraph && (
-            <button onClick={() => { setGraphData(null); setAiSlidesDeck(null); setAiFlashcardsDeck(null); setSelectedNode(null); setAiResponse(null); setChatMsgs([]) }}
+            <button onClick={() => { setGraphData(null); setAiSlidesDeck(null); setAiFlashcardsDeck(null); setAiQuizData(null); setSelectedNode(null); setAiResponse(null); setChatMsgs([]) }}
               style={{ padding: '4px 10px', borderRadius: 7, fontSize: 11, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.4)', fontFamily: 'Outfit', cursor: 'pointer' }}>
               ↺ Reset
             </button>
@@ -1389,7 +1620,16 @@ function NotebookWorkspace({ files, onClose }) {
           setAiDeck={setAiFlashcardsDeck}
         />
       )}
-      {workspaceView === 'quiz' && <QuizView nodes={graphData?.nodes} />}
+      {workspaceView === 'quiz' && (
+        <QuizView
+          nodes={graphData?.nodes}
+          summary={summary}
+          keyThemes={keyThemes}
+          sourceCtx={sourceCtx}
+          aiQuiz={aiQuizData}
+          setAiQuiz={setAiQuizData}
+        />
+      )}
       {workspaceView === 'infographic' && <InfographicView nodes={graphData?.nodes} summary={summary} keyThemes={keyThemes} files={files} />}
       {workspaceView === 'table' && <DataTableView nodes={graphData?.nodes} />}
 

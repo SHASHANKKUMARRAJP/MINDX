@@ -11,6 +11,7 @@ from services.gemini_service import (
     notebook_chat,
     notebook_generate_slides,
     notebook_generate_flashcards,
+    notebook_generate_quiz,
 )
 from schemas.models import (
     NotebookBuildResponse,
@@ -18,6 +19,7 @@ from schemas.models import (
     NotebookChatResponse,
     NotebookSlidesResponse,
     NotebookFlashcardsResponse,
+    NotebookQuizResponse,
 )
 
 router = APIRouter()
@@ -322,4 +324,44 @@ async def notebook_flashcards_endpoint(
 
     except Exception as e:
         print(f"[Notebook Flashcards Error] {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/notebook/quiz", response_model=NotebookQuizResponse)
+async def notebook_quiz_endpoint(
+    source_context: Optional[str] = Form(""),
+    nodes_json: Optional[str] = Form("[]"),
+    summary: Optional[str] = Form(""),
+    key_themes_json: Optional[str] = Form("[]"),
+    difficulty: Optional[str] = Form("mixed"),
+):
+    """
+    Generate professional scenario, application, and conceptual MCQ questions grounded in uploaded sources.
+    """
+    try:
+        try:
+            parsed_nodes = json.loads(nodes_json) if nodes_json else []
+            if not isinstance(parsed_nodes, list):
+                parsed_nodes = []
+        except (ValueError, TypeError):
+            parsed_nodes = []
+
+        try:
+            parsed_themes = json.loads(key_themes_json) if key_themes_json else []
+            if not isinstance(parsed_themes, list):
+                parsed_themes = []
+        except (ValueError, TypeError):
+            parsed_themes = []
+
+        result = await notebook_generate_quiz(
+            source_context=source_context or "",
+            nodes=parsed_nodes,
+            summary=summary or "",
+            key_themes=parsed_themes,
+            difficulty=difficulty or "mixed",
+        )
+        return result
+
+    except Exception as e:
+        print(f"[Notebook Quiz Error] {e}")
         raise HTTPException(status_code=500, detail=str(e))

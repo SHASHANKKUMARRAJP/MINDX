@@ -2768,6 +2768,193 @@ async def notebook_generate_flashcards(
     return _fallback_generate_flashcards(source_context, safe_nodes, summary, safe_themes)
 
 
+# ── Notebook Professional Quiz Generator ────────────────────────
+NOTEBOOK_QUIZ_SYSTEM = """You are a senior university professor and technical certification exam author.
+Create a PROFESSIONAL, challenging 10-question multiple-choice assessment grounded strictly in the uploaded source document(s).
+
+STRICT ANTI-TRIVIALITY RULES:
+- NEVER ask shallow definition-matching questions like "Which definition best describes X?" or "What is X?".
+- Instead, write high-value, professional questions across these types:
+  1. `Scenario`: Give a realistic problem, case, or system behavior and ask which method/principle applies or what happens next.
+  2. `Application`: Ask how a formula, algorithm, architecture, or technique from the document is used in practice.
+  3. `Comparison`: Ask about the key trade-off, difference, or advantage between two related concepts/methods in the document.
+  4. `Troubleshooting`: Ask what causes a specific failure, bottleneck, limitation, or error mentioned in the material.
+  5. `Conceptual`: Ask *why* a mechanism works the way it does, or which condition must hold true.
+- All 4 `options` MUST be plausible, similar in length and technical tone, and domain-accurate (no joke options, no obviously unrelated sentences!).
+- `correct_index` MUST be an integer 0, 1, 2, or 3 matching the exact index of the right answer in `options`. Vary `correct_index` across 0, 1, 2, 3!
+- `explanation` MUST clearly explain in 2–3 sentences why the correct option is right and why the main distractor is wrong.
+
+Return ONLY valid JSON:
+{
+  "quiz_title": "Professional Assessment Title",
+  "questions": [
+    {
+      "question_number": 1,
+      "topic": "Specific Topic / Unit",
+      "difficulty": "Medium|Hard|Easy",
+      "question_type": "Scenario|Application|Comparison|Troubleshooting|Conceptual",
+      "question": "Clear, rigorous, scenario- or mechanism-based question?",
+      "options": [
+        "Plausible technical option A",
+        "Plausible technical option B",
+        "Plausible technical option C",
+        "Plausible technical option D"
+      ],
+      "correct_index": 1,
+      "explanation": "Clear 2-3 sentence explanation of why option B is correct and why the alternatives fall short."
+    }
+  ]
+}"""
+
+
+def _fallback_generate_quiz(source_context: str, nodes: list, summary: str, key_themes: list) -> dict:
+    """Structured fallback quiz when live Gemini API is unavailable."""
+    safe_nodes = [n for n in (nodes or []) if isinstance(n, dict)]
+    root = next((n for n in safe_nodes if n.get("is_root") or n.get("id") == "root"), safe_nodes[0] if safe_nodes else None)
+    quiz_title = f"{(root.get('title') if root else 'Subject')} — Technical Assessment"
+
+    child_map = {}
+    for n in safe_nodes:
+        pid = n.get("parent_id")
+        if pid:
+            child_map.setdefault(pid, []).append(n)
+
+    questions = []
+    content_nodes = [n for n in safe_nodes if n is not root][:10]
+    for idx, n in enumerate(content_nodes, start=1):
+        title = str(n.get("title") or f"Topic {idx}")
+        desc = str(n.get("description") or f"Core technical principle in {title}.")
+        children = child_map.get(n.get("id"), [])
+        others = [x for x in content_nodes if x.get("id") != n.get("id")]
+
+        if children:
+            sub_names = ", ".join(str(c.get("title")) for c in children[:2])
+            q_text = f"In the context of {title}, which combination of sub-concepts or mechanisms is directly part of its framework?"
+            correct_opt = f"{sub_names} — {desc[:90]}"
+            distractors = [
+                f"{others[0].get('title')}: unrelated external module" if len(others) > 0 else "Unconnected legacy preprocessing step",
+                f"{others[1].get('title')}: standalone hardware-only layer" if len(others) > 1 else "Manual post-processing without feedback",
+                "None of the structured sub-components apply here",
+            ]
+            q_type = "Application"
+        else:
+            q_text = f"When applying \"{title}\" within {root.get('title') if root else 'this domain'}, which statement accurately describes its primary function and impact?"
+            correct_opt = desc
+            distractors = [
+                str(others[0].get("description") or f"Focuses strictly on {others[0].get('title')}") if len(others) > 0 else "Operates only as a static metadata container",
+                str(others[1].get("description") or f"Replaces {others[1].get('title')} completely") if len(others) > 1 else "Bypasses core validation and modeling stages",
+                f"Applies only outside {root.get('title') if root else 'this system'} with no dependency links",
+            ]
+            q_type = "Conceptual"
+
+        correct_idx = (idx - 1) % 4
+        opts = list(distractors)
+        opts.insert(correct_idx, correct_opt)
+
+        questions.append({
+            "question_number": idx,
+            "topic": str(n.get("type") or "Concept").title(),
+            "difficulty": "Hard" if idx % 3 == 0 else "Medium",
+            "question_type": q_type,
+            "question": q_text,
+            "options": opts[:4],
+            "correct_index": correct_idx,
+            "explanation": f"{title}: {desc} The other choices refer to separate modules or inaccurate scopes.",
+        })
+
+    return {
+        "quiz_title": quiz_title,
+        "questions": questions,
+        "total_questions": len(questions),
+    }
+
+
+async def notebook_generate_quiz(
+    source_context: str = "",
+    nodes: Optional[list] = None,
+    summary: str = "",
+    key_themes: Optional[list] = None,
+    difficulty: str = "mixed",
+) -> dict:
+    """Generate a rigorous, professional 10-question assessment grounded in uploaded sources."""
+    safe_nodes = nodes or []
+    safe_themes = key_themes or []
+
+    nodes_outline = "\n".join(
+        f"- [{n.get('type', 'concept')}] {n.get('title', '')}: {n.get('description', '')}"
+        for n in safe_nodes[:25]
+        if isinstance(n, dict)
+    )
+    diff_note = (
+        "Target Difficulty: HARD / EXPERT (deep scenario, edge-case, and trade-off questions)."
+        if difficulty == "hard"
+        else "Target Difficulty: MEDIUM (balanced conceptual and applied engineering questions)."
+        if difficulty == "medium"
+        else "Target Difficulty: MIXED (progress from Medium conceptual to Hard scenario/application questions)."
+    )
+
+    prompt = (
+        f"{NOTEBOOK_QUIZ_SYSTEM}\n\n"
+        f"{diff_note}\n\n"
+        f"DOCUMENT SUMMARY:\n{summary or '(derive from source text)'}\n\n"
+        f"KEY THEMES:\n{', '.join(str(t) for t in safe_themes) or '(derive from source text)'}\n\n"
+        f"CONCEPT OUTLINE:\n{nodes_outline or '(none)'}\n\n"
+        f"SOURCE DOCUMENT TEXT:\n{(source_context or '')[:32000]}"
+    )
+
+    try:
+        response = await asyncio.wait_for(
+            asyncio.to_thread(_generate_with_fallback, prompt, 0.3),
+            timeout=45.0,
+        )
+        data = _extract_json(response.text)
+        if isinstance(data, dict) and isinstance(data.get("questions"), list) and len(data["questions"]) >= 2:
+            valid_diff = {"Easy", "Medium", "Hard"}
+            clean_qs = []
+            for idx, q in enumerate(data["questions"], start=1):
+                if not isinstance(q, dict) or not q.get("question"):
+                    continue
+                opts = [str(o).strip() for o in (q.get("options") or []) if str(o).strip()]
+                if len(opts) < 2:
+                    continue
+                while len(opts) < 4:
+                    opts.append("None of the above")
+                opts = opts[:4]
+                try:
+                    c_idx = int(q.get("correct_index", 0))
+                except (TypeError, ValueError):
+                    c_idx = 0
+                if c_idx < 0 or c_idx >= len(opts):
+                    c_idx = 0
+                diff = str(q.get("difficulty") or "Medium").title()
+                if diff not in valid_diff:
+                    diff = "Medium"
+                try:
+                    q_num = int(q.get("question_number") or idx)
+                except (TypeError, ValueError):
+                    q_num = idx
+                clean_qs.append({
+                    "question_number": q_num,
+                    "topic": str(q.get("topic") or "Core Concept"),
+                    "difficulty": diff,
+                    "question_type": str(q.get("question_type") or "Conceptual"),
+                    "question": str(q.get("question")),
+                    "options": opts,
+                    "correct_index": c_idx,
+                    "explanation": str(q.get("explanation") or "Review this concept in the uploaded source document."),
+                })
+            if clean_qs:
+                return {
+                    "quiz_title": str(data.get("quiz_title") or "Professional Knowledge Assessment"),
+                    "questions": clean_qs,
+                    "total_questions": len(clean_qs),
+                }
+    except Exception as e:
+        print(f"[Notebook Quiz] Gemini call failed, using fallback: {e}")
+
+    return _fallback_generate_quiz(source_context, safe_nodes, summary, safe_themes)
+
+
 # ── GitHub Repository Analysis ──────────────────────────────────
 GITHUB_ANALYSIS_SYSTEM = """You are MINDX Nexus GitHub Repository Analyst — an elite software architect and codebase auditor.
 Analyze the provided public GitHub repository files, directory tree, configuration, dependencies, and README.
