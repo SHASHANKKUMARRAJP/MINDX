@@ -70,7 +70,7 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
     return nodes.find(n => n.is_root || n.id === 'root') || nodes[0]
   }, [nodes])
 
-  // Automatically expand Root node and Level 1 children on initial load
+  // Automatically expand all parent branches on initial load so EVERY topic from the PDF is visible
   useEffect(() => {
     if (!nodes.length) return
     const initialExpanded = new Set()
@@ -79,6 +79,9 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
     if (root) initialExpanded.add(root.id)
 
     nodes.forEach(n => {
+      if (n.parent_id) {
+        initialExpanded.add(n.parent_id)
+      }
       if (n.parent_id === root?.id) {
         initialExpanded.add(n.id)
       }

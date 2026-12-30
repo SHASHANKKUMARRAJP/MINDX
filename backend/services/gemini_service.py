@@ -581,19 +581,22 @@ def _fallback_extract_knowledge(texts: list[str], filenames: list[str]) -> dict:
         node_ids.add(doc_id)
 
         valid_concepts = []
-        for line in raw_lines:
+        # Scan across the whole document (start, middle, end) so later units/pages are never skipped
+        step = max(1, len(raw_lines) // 160) if len(raw_lines) > 160 else 1
+        sampled_lines = raw_lines[::step]
+        for line in sampled_lines:
             cleaned = _clean_title_string(line)
-            if not (4 <= len(cleaned) <= 65):
+            if not (4 <= len(cleaned) <= 68):
                 continue
             if is_junk(cleaned) or cleaned.lower() == main_title.lower():
                 continue
             if cleaned not in valid_concepts:
                 valid_concepts.append(cleaned)
-            if len(valid_concepts) >= 15:
+            if len(valid_concepts) >= 36:
                 break
 
         # Distribute into Level 1 categories and Level 2 sub-concepts
-        level1_count = min(6, len(valid_concepts))
+        level1_count = min(10, max(4, len(valid_concepts) // 4)) if len(valid_concepts) > 6 else len(valid_concepts)
         level1_nodes = []
 
         for k_idx in range(level1_count):
@@ -1961,23 +1964,28 @@ async def general_analyze(text: Optional[str], image_bytes: Optional[bytes], mim
 
 # ── Nexus Notebook ────────────────────────────────────────────────
 NOTEBOOK_EXTRACT_SYSTEM = """You are an expert curriculum knowledge architect and hierarchical mindmap designer.
-Analyze the provided source document(s) and build a clean, academic 3-level Mindmap Tree hierarchy focused exclusively on the core technical & subject matter concepts.
+Analyze the provided source document(s) from START to FINISH and build a comprehensive, clean academic Mindmap Tree hierarchy that covers ALL major units, chapters, sections, and technical concepts across the entire document.
 
 CRITICAL DIRECTIVES:
-1. MAIN OVERARCHING SUBJECT AS ROOT NODE:
+1. EXHAUSTIVE FULL-DOCUMENT COVERAGE (DO NOT SKIP LATER UNITS/PAGES):
+   - Cover EVERY chapter, unit, module, and major section present in the document — from the beginning through the middle to the end!
+   - Level 1 Sub-Topics (6 to 14 nodes, or as many as needed to cover every major unit/section): Major thematic units, chapters, or core modules.
+   - Level 2 Sub-Concepts (3 to 7 per Level 1 node): All specific methods, algorithms, models, theorems, components, formulas, or subtopics under each Level 1 topic.
+   - Level 3 Details (optional, when a sub-concept has distinct sub-types or steps): Attach deeper sub-items to their Level 2 parent so nothing important is left out.
+
+2. MAIN OVERARCHING SUBJECT AS ROOT NODE:
    - Identify the TRUE main course title or overall subject of the document as the single Root Node (e.g. "Natural Language Processing (NLP)", "Internet of Things", "Deep Learning", "Data Structures & Algorithms").
    - DO NOT select a unit sub-heading (such as "Unit 1: Introduction & Programming") or a department header (such as "CSE - Artificial Intelligence") as the root node!
    - The Root Node MUST be the overarching subject name. Set its id to "root", "is_root": true, and "parent_id": null.
 
-2. STRICT EXCLUSION OF ADMINISTRATIVE & METADATA NOISE:
+3. STRICT EXCLUSION OF ADMINISTRATIVE & METADATA NOISE:
    - NEVER extract university headers, department names, or degree branches (e.g. "CSE - Artificial Intelligence", "And Data Science", "Department of Computer Science").
    - NEVER extract course codes, syllabus metadata, or table of contents clutter (e.g. "3031...", "Content", "Table of Contents", "S.No", "Page 1").
    - NEVER extract fragmented half-sentences, conjunctions, or truncated line breaks (e.g. "Intelligence And", "Wave", "CSE - Artificial", "First Wave, Second Wave an...").
 
-3. SYNTHESIZE CLEAN ACADEMIC & TECHNICAL CONCEPT NODES:
-   - Level 1 Sub-Topics (5-8 nodes): Major thematic units or core modules (e.g. "NLP Fundamentals", "Text Preprocessing & Tokenization", "Language Modeling", "Neural NLP & Transformers", "Syntactic Parsing").
-   - Level 2 Sub-Concepts (2-5 per Level 1 node): Specific methods, algorithms, models, or formulas under each Level 1 topic (e.g. under "NLP Fundamentals": "Rule-Based Natural Language Processing", "Statistical NLP Methods", "Evaluation Metrics & Challenges").
-   - Keep node titles complete, concise, and professional (2 to 5 words). Do NOT include bullet symbols like "•" or "-".
+4. CLEAN ACADEMIC & TECHNICAL NODE TITLES:
+   - Keep node titles complete, concise, and professional (2 to 6 words). Do NOT include bullet symbols like "•" or "-".
+   - Write a helpful 1–2 sentence `description` for every node explaining what the concept covers in the source document.
 
 Return ONLY valid JSON with this exact structure:
 {
@@ -2050,18 +2058,32 @@ def _clean_title_string(title: str) -> str:
 
 
 async def notebook_extract_graph(texts: list, filenames: list) -> dict:
-    """Extract a rich hierarchical concept mindmap knowledge graph from multiple source documents."""
-    MAX_PER_FILE = 50000
+    """Extract a rich hierarchical concept mindmap knowledge graph covering all topics from multiple source documents."""
+    MAX_PER_FILE = 80000
     combined = "\n\n---\n\n".join(
         f"SOURCE FILE: {name}\n{text[:MAX_PER_FILE]}" for name, text in zip(filenames, texts)
     )
-    prompt = f"{NOTEBOOK_EXTRACT_SYSTEM}\n\nDocuments to analyze:\n\n{combined[:60000]}"
+    if len(combined) > 75000:
+        # Preserve start, middle, and end of long documents so later chapters/units are always covered
+        chunk = 24000
+        mid_start = max(chunk, (len(combined) - chunk) // 2)
+        doc_payload = (
+            combined[:chunk]
+            + "\n\n[...MIDDLE SECTION OF DOCUMENT...]\n\n"
+            + combined[mid_start:mid_start + chunk]
+            + "\n\n[...FINAL SECTION OF DOCUMENT...]\n\n"
+            + combined[-chunk:]
+        )
+    else:
+        doc_payload = combined
+
+    prompt = f"{NOTEBOOK_EXTRACT_SYSTEM}\n\nDocuments to analyze:\n\n{doc_payload}"
 
     data = None
     try:
         response = await asyncio.wait_for(
             asyncio.to_thread(_generate_with_fallback, prompt),
-            timeout=35.0
+            timeout=50.0
         )
         data = _extract_json(response.text)
     except Exception as e:
