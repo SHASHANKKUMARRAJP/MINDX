@@ -111,34 +111,86 @@ export const generateApp = async (prompt, history = null) => {
 export const fetchBuilderSuggestions = async (category = 'All') => {
   try {
     const { data } = await api.get('/builder-suggestions', { params: { category } })
+    if (!data || !Array.isArray(data.suggestions)) {
+      throw new Error('Invalid suggestions response (received non-JSON or missing suggestions array)')
+    }
     return data
   } catch (err) {
+    console.warn('[Builder Suggestions Warning] Using local fallback:', err)
+    const fallbackItems = [
+      {
+        id: 'fallback-1',
+        name: 'SaaS AI Startup Landing Site',
+        category: 'AI/ML',
+        description: 'Complete multi-section AI SaaS website with interactive pricing toggle, live demo, FAQ accordion, and signup modal.',
+        problem_solved: 'Launches a conversion-ready startup site in seconds.',
+        key_features: ['Interactive Pricing', 'Live Demo', 'FAQ Accordion'],
+        difficulty: 'Intermediate',
+        why_useful: 'Ready-to-deploy product landing experience.',
+        prompt: 'Build a complete SaaS AI startup website with interactive monthly/annual pricing toggle, live demo widget, FAQ accordion, and signup modal.',
+      },
+      {
+        id: 'fallback-2',
+        name: 'Modern E-Commerce Storefront',
+        category: 'E-commerce',
+        description: 'Full online store with category filters, live search, quick-view modal, and working shopping cart drawer.',
+        problem_solved: 'Provides a complete interactive shopping flow.',
+        key_features: ['Category Filters', 'Live Search', 'Shopping Cart Drawer'],
+        difficulty: 'Intermediate',
+        why_useful: 'Complete storefront with real cart calculations.',
+        prompt: 'Create a modern e-commerce store website with category filters, search bar, product quick-view modal, and working shopping cart drawer with checkout.',
+      },
+      {
+        id: 'fallback-3',
+        name: 'FocusFlow Kanban & Habit Tracker',
+        category: 'Productivity',
+        description: 'Interactive task board and daily habit tracker with add/edit/delete, priority tags, and localStorage persistence.',
+        problem_solved: 'Keeps daily sprints and habits organized in one fast view.',
+        key_features: ['Kanban Columns', 'Priority Filters', 'LocalStorage Save'],
+        difficulty: 'Beginner',
+        why_useful: 'Instant zero-backend productivity workspace.',
+        prompt: 'Create a full productivity Kanban & habit tracker web app with task creation, completion toggles, category filters, and localStorage persistence.',
+      },
+      {
+        id: 'fallback-4',
+        name: 'Interactive Course & Quiz Portal',
+        category: 'Education',
+        description: 'Student learning hub with module syllabus, progress tracker, interactive flashcards, and instant score quiz.',
+        problem_solved: 'Combines structured lessons with active recall.',
+        key_features: ['Module Progress', 'Flashcards', 'Live Quiz'],
+        difficulty: 'Beginner',
+        why_useful: 'Great for interactive study portals and bootcamps.',
+        prompt: 'Build an interactive online course and quiz portal website with module progress tracking, expandable lessons, and a working multiple-choice quiz.',
+      },
+      {
+        id: 'fallback-5',
+        name: 'FinTrack Budget & Expense Studio',
+        category: 'Finance',
+        description: 'Personal finance tracker with income/expense logging, category breakdown bars, and monthly savings calculator.',
+        problem_solved: 'Visualizes cash flow and monthly spending limits instantly.',
+        key_features: ['Expense Logger', 'Category Breakdown', 'Savings Calculator'],
+        difficulty: 'Intermediate',
+        why_useful: 'Helps users track budgets without spreadsheets.',
+        prompt: 'Build a personal finance & budget tracker website with expense/income logging, category breakdown bars, savings goal calculator, and localStorage persistence.',
+      },
+      {
+        id: 'fallback-6',
+        name: 'Developer Portfolio & Agency Site',
+        category: 'Developer Tools',
+        description: 'Sleek responsive portfolio with filterable project cards, skill meters, case-study modal, and contact form.',
+        problem_solved: 'Showcases engineering work with interactive project previews.',
+        key_features: ['Project Filter', 'Case Study Modal', 'Contact Form'],
+        difficulty: 'Beginner',
+        why_useful: 'Ready-to-customize developer or agency showcase.',
+        prompt: 'Build a personal developer portfolio website with filterable project showcase, skills section, project detail modal, and working contact form.',
+      },
+    ]
+    const filtered = category === 'All'
+      ? fallbackItems
+      : fallbackItems.filter(item => item.category === category)
     return {
       category,
-      suggestions: [
-        {
-          id: 'fallback-1',
-          name: 'SaaS AI Startup Landing Site',
-          category: 'AI/ML',
-          description: 'Complete multi-section AI SaaS website with interactive pricing toggle, live demo, FAQ accordion, and signup modal.',
-          problem_solved: 'Launches a conversion-ready startup site in seconds.',
-          key_features: ['Interactive Pricing', 'Live Demo', 'FAQ Accordion'],
-          difficulty: 'Intermediate',
-          why_useful: 'Ready-to-deploy product landing experience.',
-          prompt: 'Build a complete SaaS AI startup website with interactive monthly/annual pricing toggle, live demo widget, FAQ accordion, and signup modal.',
-        },
-        {
-          id: 'fallback-2',
-          name: 'Modern E-Commerce Storefront',
-          category: 'E-commerce',
-          description: 'Full online store with category filters, live search, quick-view modal, and working shopping cart drawer.',
-          problem_solved: 'Provides a complete interactive shopping flow.',
-          key_features: ['Category Filters', 'Live Search', 'Shopping Cart Drawer'],
-          difficulty: 'Intermediate',
-          why_useful: 'Complete storefront with real cart calculations.',
-          prompt: 'Create a modern e-commerce store website with category filters, search bar, product quick-view modal, and working shopping cart drawer with checkout.',
-        },
-      ],
+      suggestions: filtered.length ? filtered : fallbackItems,
     }
   }
 }
