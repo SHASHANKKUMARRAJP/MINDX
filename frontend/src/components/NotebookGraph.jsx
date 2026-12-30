@@ -30,6 +30,28 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
   const [panStart, setPanStart] = useState({ x: 0, y: 0 })
   const [hoveredNode, setHoveredNode] = useState(null)
 
+  // Refs for smooth 60fps pan/zoom without stale closures
+  const dragRef = useRef({
+    active: false,
+    pointerOnCard: false,
+    startX: 0,
+    startY: 0,
+    camStartX: 0,
+    camStartY: 0,
+    hasMoved: false,
+    suppressClick: false,
+  })
+  const touchStateRef = useRef({
+    initialDist: null,
+    initialZoom: 1,
+    initialMid: { x: 0, y: 0 },
+    initialCam: { x: 0, y: 0 },
+    startPos: { x: 0, y: 0 },
+    camStart: { x: 0, y: 0 },
+    startTime: 0,
+    hasMoved: false,
+  })
+
   // Force simulation ref data
   const simRef = useRef({
     nodes: [],
@@ -52,7 +74,7 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
   useEffect(() => {
     if (!nodes.length) return
     const initialExpanded = new Set()
-    
+
     const root = nodes.find(n => n.is_root || n.id === 'root') || nodes[0]
     if (root) initialExpanded.add(root.id)
 
@@ -63,10 +85,16 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
     })
 
     setExpandedNodes(initialExpanded)
+    // Auto-center once the initial expanded tree layout is measured
+    const timer = setTimeout(() => fitCameraRef.current?.(), 60)
+    return () => clearTimeout(timer)
   }, [nodes])
 
   const toggleExpand = (nodeId, e) => {
-    if (e) e.stopPropagation()
+    if (e) {
+      e.stopPropagation()
+      e.preventDefault()
+    }
     setExpandedNodes(prev => {
       const next = new Set(prev)
       if (next.has(nodeId)) {
@@ -78,10 +106,10 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
     })
   }
 
-  // ─── Mindmap Tree Layout (Non-overlapping spacious tree) ──────────
+  // ─── Mindmap Tree Layout (Compact, non-overlapping spacious tree) ──
   const treeStructure = useMemo(() => {
     if (!nodes.length) return { root: null, childMap: new Map(), nodeMap: new Map() }
-    
+
     const nodeMap = new Map(nodes.map(n => [n.id, n]))
     const childMap = new Map()
 
@@ -96,30 +124,47 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
     return { root: rootNode, childMap, nodeMap }
   }, [nodes, rootNode])
 
+  const expandAll = (e) => {
+    if (e) e.stopPropagation()
+    const allParents = new Set()
+    treeStructure.childMap.forEach((children, pid) => {
+      if (children.length > 0) allParents.add(pid)
+    })
+    setExpandedNodes(allParents)
+    setTimeout(() => fitCameraRef.current?.(), 40)
+  }
+
+  const collapseToRoot = (e) => {
+    if (e) e.stopPropagation()
+    if (rootNode) setExpandedNodes(new Set([rootNode.id]))
+    setTimeout(() => fitCameraRef.current?.(), 40)
+  }
+
   const treeLayout = useMemo(() => {
-    if (!treeStructure.root) return { layoutNodes: [], connections: [] }
+    if (!treeStructure.root) return { layoutNodes: [], connections: [], bounds: null }
 
     const { root, childMap } = treeStructure
     const layoutNodes = []
     const connections = []
 
-    const NODE_WIDTH = 220
+    const NODE_WIDTH = 205
     const NODE_HEIGHT = 44
-    const LEVEL_GAP_X = 160
-    const ROW_GAP_Y = 36 // Generous vertical padding to prevent card collisions
+    const LEVEL_GAP_X = 96
+    const ROW_GAP_Y = 22
 
     const calculatePositions = (node, level = 0, startY = 0) => {
-      const children = (childMap.get(node.id) || []).filter(c => expandedNodes.has(node.id) || level === 0)
+      const allChildren = childMap.get(node.id) || []
+      const hasChildren = allChildren.length > 0
       const isExpanded = expandedNodes.has(node.id)
-      const hasChildren = (childMap.get(node.id) || []).length > 0
+      const visibleChildren = isExpanded ? allChildren : []
 
       let nodeY = startY
 
-      if (isExpanded && children.length > 0) {
+      if (isExpanded && visibleChildren.length > 0) {
         let childStartY = startY
         const childYs = []
 
-        children.forEach(child => {
+        visibleChildren.forEach(child => {
           const cy = calculatePositions(child, level + 1, childStartY)
           childYs.push(cy)
           childStartY += cy.subtreeHeight + ROW_GAP_Y
@@ -137,10 +182,11 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
           level,
           hasChildren,
           isExpanded,
+          childCount: allChildren.length,
           subtreeHeight
         })
 
-        children.forEach((child, idx) => {
+        visibleChildren.forEach((child, idx) => {
           connections.push({
             id: `${node.id}->${child.id}`,
             fromX: level * (NODE_WIDTH + LEVEL_GAP_X) + NODE_WIDTH,
@@ -164,6 +210,7 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
           level,
           hasChildren,
           isExpanded,
+          childCount: allChildren.length,
           subtreeHeight: NODE_HEIGHT
         })
         return { nodeY, subtreeHeight: NODE_HEIGHT }
@@ -172,9 +219,12 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
 
     calculatePositions(root, 0, 0)
 
+    let bounds = null
     if (layoutNodes.length > 0) {
-      let minY = Infinity, maxY = -Infinity
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
       layoutNodes.forEach(n => {
+        if (n.x < minX) minX = n.x
+        if (n.x + n.width > maxX) maxX = n.x + n.width
         if (n.y < minY) minY = n.y
         if (n.y + n.height > maxY) maxY = n.y + n.height
       })
@@ -184,9 +234,17 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
         c.fromY -= midY
         c.toY -= midY
       })
+      bounds = {
+        minX,
+        maxX,
+        minY: minY - midY,
+        maxY: maxY - midY,
+        width: maxX - minX,
+        height: maxY - minY,
+      }
     }
 
-    return { layoutNodes, connections }
+    return { layoutNodes, connections, bounds }
   }, [treeStructure, expandedNodes])
 
   // ─── Anti-Collision 60FPS Physics Engine for Network Mode ──────────
@@ -428,18 +486,135 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
     return () => cancelAnimationFrame(animId)
   }, [viewMode, selectedNode, hoveredNode])
 
-  // Center camera on nodes
+  // True bounding-box Fit View camera centering (works on any screen size)
+  const fitCameraRef = useRef(null)
   const fitCamera = useCallback(() => {
     if (viewMode === 'force') {
       setCamera({ x: 0, y: 0, k: 0.85 })
-    } else {
-      setCamera({ x: 120, y: 0, k: 0.95 })
+      return
+    }
+    const container = containerRef.current
+    const b = treeLayout.bounds
+    if (!container || !b) {
+      setCamera({ x: 40, y: 200, k: 0.85 })
+      return
+    }
+    const cw = container.clientWidth || 600
+    const ch = container.clientHeight || 480
+    const padX = Math.min(48, cw * 0.08)
+    const padY = 64 // Room for top toolbar & bottom zoom bar
+    const availW = Math.max(cw - padX * 2, 120)
+    const availH = Math.max(ch - padY * 2, 120)
+
+    const fitK = Math.min(availW / Math.max(b.width, 1), availH / Math.max(b.height, 1), 1.05)
+    const k = Math.max(fitK, 0.35)
+    const cx = (b.minX + b.maxX) / 2
+    const cy = (b.minY + b.maxY) / 2
+
+    setCamera({
+      x: Math.round(cw / 2 - cx * k),
+      y: Math.round(ch / 2 - cy * k),
+      k,
+    })
+  }, [viewMode, treeLayout.bounds])
+
+  fitCameraRef.current = fitCamera
+
+  // Auto-fit once when nodes load or viewMode switches (not on every tiny expand so user keeps context)
+  const hasFittedKeyRef = useRef('')
+  useEffect(() => {
+    if (!nodes.length) return
+    const key = `${viewMode}:${nodes.map(n => n.id).join(',')}`
+    if (hasFittedKeyRef.current !== key) {
+      hasFittedKeyRef.current = key
+      // Wait a frame so treeLayout.bounds & container dimensions are settled
+      const raf = requestAnimationFrame(() => fitCameraRef.current?.())
+      return () => cancelAnimationFrame(raf)
+    }
+  }, [nodes, viewMode])
+
+  // Cursor-anchored smooth wheel zoom (uses native non-passive listener so page never scrolls while zooming)
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const onNativeWheel = (e) => {
+      e.preventDefault()
+      const rect = el.getBoundingClientRect()
+      const mx = e.clientX - rect.left
+      const my = e.clientY - rect.top
+      const zoomFactor = e.deltaY < 0 ? 1.12 : 0.89
+
+      setCamera(prev => {
+        const nextK = Math.min(Math.max(prev.k * zoomFactor, 0.25), 3.0)
+        if (viewMode === 'tree') {
+          const ratio = nextK / prev.k
+          return {
+            k: nextK,
+            x: mx - (mx - prev.x) * ratio,
+            y: my - (my - prev.y) * ratio,
+          }
+        }
+        return { ...prev, k: nextK }
+      })
+    }
+    el.addEventListener('wheel', onNativeWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onNativeWheel)
+  }, [viewMode])
+
+  // Window-level mouse move/up listeners so panning never gets stuck when cursor leaves container
+  useEffect(() => {
+    const onWindowMouseMove = (e) => {
+      if (viewMode === 'tree') {
+        if (!dragRef.current.active) return
+        const dx = e.clientX - dragRef.current.startX
+        const dy = e.clientY - dragRef.current.startY
+        if (Math.hypot(dx, dy) > 5) {
+          dragRef.current.hasMoved = true
+          dragRef.current.suppressClick = true
+        }
+        setCamera(prev => ({
+          ...prev,
+          x: dragRef.current.camStartX + dx,
+          y: dragRef.current.camStartY + dy,
+        }))
+      }
+    }
+
+    const onWindowMouseUp = () => {
+      if (dragRef.current.active) {
+        dragRef.current.active = false
+        setIsPanning(false)
+        // Clear suppressClick right after click event fires
+        setTimeout(() => { dragRef.current.suppressClick = false }, 0)
+      }
+    }
+
+    window.addEventListener('mousemove', onWindowMouseMove)
+    window.addEventListener('mouseup', onWindowMouseUp)
+    return () => {
+      window.removeEventListener('mousemove', onWindowMouseMove)
+      window.removeEventListener('mouseup', onWindowMouseUp)
     }
   }, [viewMode])
 
-  useEffect(() => {
-    fitCamera()
-  }, [nodes, viewMode, fitCamera])
+  // Helper to zoom smoothly around the center of the viewport (for +/- buttons)
+  const zoomBy = (factor) => {
+    const el = containerRef.current
+    const cx = el ? el.clientWidth / 2 : 300
+    const cy = el ? el.clientHeight / 2 : 240
+    setCamera(prev => {
+      const nextK = Math.min(Math.max(prev.k * factor, 0.25), 3.0)
+      if (viewMode === 'tree') {
+        const ratio = nextK / prev.k
+        return {
+          k: nextK,
+          x: cx - (cx - prev.x) * ratio,
+          y: cy - (cy - prev.y) * ratio,
+        }
+      }
+      return { ...prev, k: nextK }
+    })
+  }
 
   // Mouse Interaction Handlers
   const getCanvasCoords = (e) => {
@@ -457,10 +632,22 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
   }
 
   const handleMouseDown = e => {
+    // Ignore toolbar/controls/expand button clicks
+    if (e.target.closest('.graph-ui-control') || e.target.closest('.node-expand-btn')) return
+    if (e.button !== 0) return
+
     if (viewMode === 'tree') {
-      if (e.target.closest('.mindmap-node-card')) return
+      dragRef.current = {
+        active: true,
+        pointerOnCard: !!e.target.closest('.mindmap-node-card'),
+        startX: e.clientX,
+        startY: e.clientY,
+        camStartX: simRef.current.camera.x,
+        camStartY: simRef.current.camera.y,
+        hasMoved: false,
+        suppressClick: false,
+      }
       setIsPanning(true)
-      setPanStart({ x: e.clientX - camera.x, y: e.clientY - camera.y })
     } else {
       const { worldX, worldY, mx, my } = getCanvasCoords(e)
       const hit = simRef.current.nodes.find(n => {
@@ -480,39 +667,31 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
   }
 
   const handleMouseMove = e => {
-    if (viewMode === 'tree') {
-      if (!isPanning) return
+    if (viewMode !== 'force') return
+    const { worldX, worldY, mx, my } = getCanvasCoords(e)
+
+    if (simRef.current.dragNode) {
+      simRef.current.dragNode.x = worldX
+      simRef.current.dragNode.y = worldY
+      return
+    }
+
+    if (simRef.current.isPanning) {
       setCamera(prev => ({
         ...prev,
-        x: e.clientX - panStart.x,
-        y: e.clientY - panStart.y,
+        x: mx - simRef.current.panStart.x,
+        y: my - simRef.current.panStart.y,
       }))
-    } else {
-      const { worldX, worldY, mx, my } = getCanvasCoords(e)
-
-      if (simRef.current.dragNode) {
-        simRef.current.dragNode.x = worldX
-        simRef.current.dragNode.y = worldY
-        return
-      }
-
-      if (simRef.current.isPanning) {
-        setCamera(prev => ({
-          ...prev,
-          x: mx - simRef.current.panStart.x,
-          y: my - simRef.current.panStart.y,
-        }))
-        return
-      }
-
-      const hit = simRef.current.nodes.find(n => {
-        const dx = n.x - worldX
-        const dy = n.y - worldY
-        return dx * dx + dy * dy <= (n.radius + 8) * (n.radius + 8)
-      })
-
-      setHoveredNode(hit || null)
+      return
     }
+
+    const hit = simRef.current.nodes.find(n => {
+      const dx = n.x - worldX
+      const dy = n.y - worldY
+      return dx * dx + dy * dy <= (n.radius + 8) * (n.radius + 8)
+    })
+
+    setHoveredNode(hit || null)
   }
 
   const handleMouseUp = e => {
@@ -530,39 +709,24 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
         if (hit && onNodeSelect) onNodeSelect(hit)
       }
       simRef.current.isPanning = false
+      setIsPanning(false)
     }
-    setIsPanning(false)
   }
 
-  const handleWheel = e => {
-    e.preventDefault()
-    const zoomFactor = e.deltaY < 0 ? 1.12 : 0.88
-    setCamera(prev => ({
-      ...prev,
-      k: Math.min(Math.max(prev.k * zoomFactor, 0.25), 3.0),
-    }))
-  }
-
-  // ── Touch Interaction Handlers (Mobile Panning, Tapping & Pinch-Zoom) ──
-  const touchStateRef = useRef({
-    initialDist: null,
-    initialZoom: 1,
-    startPos: { x: 0, y: 0 },
-    startTime: 0,
-    hasMoved: false,
-  })
-
+  // ── Touch Interaction Handlers (Smooth 1-finger pan anywhere + 2-finger midpoint pinch-zoom) ──
   const handleTouchStart = e => {
+    if (e.target.closest('.graph-ui-control') || e.target.closest('.node-expand-btn')) return
+
     if (e.touches.length === 1) {
       const t = e.touches[0]
       touchStateRef.current.startTime = Date.now()
       touchStateRef.current.hasMoved = false
       touchStateRef.current.startPos = { x: t.clientX, y: t.clientY }
+      touchStateRef.current.camStart = { x: simRef.current.camera.x, y: simRef.current.camera.y }
+      touchStateRef.current.initialDist = null
 
       if (viewMode === 'tree') {
-        if (e.target.closest('.mindmap-node-card')) return
         setIsPanning(true)
-        setPanStart({ x: t.clientX - camera.x, y: t.clientY - camera.y })
       } else {
         const { worldX, worldY, mx, my } = getCanvasCoords({ clientX: t.clientX, clientY: t.clientY })
         const hit = simRef.current.nodes.find(n => {
@@ -579,30 +743,37 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
           setIsPanning(true)
         }
       }
-    } else if (e.touches.length === 2) {
+    } else if (e.touches.length === 2 && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect()
       const dist = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
       )
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top
       touchStateRef.current.initialDist = dist
-      touchStateRef.current.initialZoom = camera.k
+      touchStateRef.current.initialZoom = simRef.current.camera.k
+      touchStateRef.current.initialMid = { x: midX, y: midY }
+      touchStateRef.current.initialCam = { x: simRef.current.camera.x, y: simRef.current.camera.y }
+      touchStateRef.current.hasMoved = true
       setIsPanning(false)
     }
   }
 
   const handleTouchMove = e => {
-    if (e.touches.length === 1) {
+    if (e.target.closest('.graph-ui-control')) return
+
+    if (e.touches.length === 1 && !touchStateRef.current.initialDist) {
       const t = e.touches[0]
-      const dx = Math.abs(t.clientX - touchStateRef.current.startPos.x)
-      const dy = Math.abs(t.clientY - touchStateRef.current.startPos.y)
-      if (dx > 6 || dy > 6) touchStateRef.current.hasMoved = true
+      const rawDx = t.clientX - touchStateRef.current.startPos.x
+      const rawDy = t.clientY - touchStateRef.current.startPos.y
+      if (Math.hypot(rawDx, rawDy) > 6) touchStateRef.current.hasMoved = true
 
       if (viewMode === 'tree') {
-        if (!isPanning) return
         setCamera(prev => ({
           ...prev,
-          x: t.clientX - panStart.x,
-          y: t.clientY - panStart.y,
+          x: touchStateRef.current.camStart.x + rawDx,
+          y: touchStateRef.current.camStart.y + rawDy,
         }))
       } else {
         const { worldX, worldY, mx, my } = getCanvasCoords({ clientX: t.clientX, clientY: t.clientY })
@@ -619,14 +790,25 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
           }))
         }
       }
-    } else if (e.touches.length === 2 && touchStateRef.current.initialDist) {
+    } else if (e.touches.length === 2 && touchStateRef.current.initialDist && containerRef.current) {
+      const rect = containerRef.current.getBoundingClientRect()
       const dist = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
       )
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top
       const scale = dist / touchStateRef.current.initialDist
-      const newZoom = Math.min(Math.max(touchStateRef.current.initialZoom * scale, 0.25), 3.0)
-      setCamera(prev => ({ ...prev, k: newZoom }))
+      const nextK = Math.min(Math.max(touchStateRef.current.initialZoom * scale, 0.25), 3.0)
+      const ratio = nextK / touchStateRef.current.initialZoom
+      const { x: iMidX, y: iMidY } = touchStateRef.current.initialMid
+      const { x: iCamX, y: iCamY } = touchStateRef.current.initialCam
+
+      setCamera({
+        k: nextK,
+        x: midX - (iMidX - iCamX) * ratio,
+        y: midY - (iMidY - iCamY) * ratio,
+      })
     }
   }
 
@@ -649,13 +831,20 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
       }
     }
 
+    if (viewMode === 'tree' && hasMoved) {
+      dragRef.current.suppressClick = true
+      setTimeout(() => { dragRef.current.suppressClick = false }, 60)
+    }
+
     if (simRef.current.dragNode) {
       if (onNodeSelect && !hasMoved) onNodeSelect(simRef.current.dragNode)
       simRef.current.dragNode = null
     }
     simRef.current.isPanning = false
     setIsPanning(false)
-    touchStateRef.current.initialDist = null
+    if (e.touches.length === 0) {
+      touchStateRef.current.initialDist = null
+    }
   }
 
   if (!nodes.length) return null
@@ -666,7 +855,6 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
-      onWheel={handleWheel}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -695,24 +883,26 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
 
       {/* Toolbar Switcher */}
       <div
+        className="graph-ui-control"
         style={{
           position: 'absolute',
-          top: 14,
-          left: 14,
-          zIndex: 20,
+          top: 12,
+          left: 12,
+          zIndex: 25,
           display: 'flex',
-          gap: 6,
-          background: 'rgba(15, 23, 42, 0.85)',
-          border: '1px solid rgba(255, 255, 255, 0.1)',
-          padding: '4px 6px',
+          gap: 4,
+          background: 'rgba(15, 23, 42, 0.9)',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+          padding: '4px',
           borderRadius: 10,
           backdropFilter: 'blur(12px)',
         }}
       >
         <button
+          type="button"
           onClick={() => setViewMode('tree')}
           style={{
-            padding: '5px 12px',
+            padding: '5px 10px',
             borderRadius: 7,
             border: 'none',
             background: viewMode === 'tree' ? 'linear-gradient(135deg, #0284c7, #6366f1)' : 'transparent',
@@ -727,9 +917,10 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
           🌳 Mindmap Tree
         </button>
         <button
+          type="button"
           onClick={() => setViewMode('force')}
           style={{
-            padding: '5px 12px',
+            padding: '5px 10px',
             borderRadius: 7,
             border: 'none',
             background: viewMode === 'force' ? 'linear-gradient(135deg, #0284c7, #6366f1)' : 'transparent',
@@ -747,14 +938,12 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
 
       {/* Stats counter */}
       <div
+        className="hidden sm:flex items-center gap-2"
         style={{
           position: 'absolute',
-          top: 14,
-          right: 14,
+          top: 12,
+          right: 12,
           zIndex: 20,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
           background: 'rgba(15, 23, 42, 0.85)',
           border: '1px solid rgba(255, 255, 255, 0.1)',
           borderRadius: 10,
@@ -775,9 +964,9 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
           style={{
             width: '100%',
             height: '100%',
-            transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.k})`,
+            transform: `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.k})`,
             transformOrigin: '0 0',
-            transition: isPanning ? 'none' : 'transform 0.05s ease-out',
+            willChange: 'transform',
             position: 'absolute',
             inset: 0,
           }}
@@ -798,7 +987,7 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
               </linearGradient>
             </defs>
             {treeLayout.connections.map(conn => {
-              const dx = Math.abs(conn.toX - conn.fromX) * 0.45
+              const dx = Math.abs(conn.toX - conn.fromX) * 0.48
               const pathD = `M ${conn.fromX} ${conn.fromY} C ${conn.fromX + dx} ${conn.fromY}, ${conn.toX - dx} ${conn.toY}, ${conn.toX} ${conn.toY}`
 
               return (
@@ -824,7 +1013,10 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
               <div
                 key={node.id}
                 className="mindmap-node-card"
-                onClick={() => onNodeSelect && onNodeSelect(node)}
+                onClick={() => {
+                  if (dragRef.current.suppressClick) return
+                  if (onNodeSelect) onNodeSelect(node)
+                }}
                 style={{
                   position: 'absolute',
                   left: node.x,
@@ -835,36 +1027,37 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
                     ? 'linear-gradient(135deg, rgba(99, 102, 241, 0.35), rgba(30, 41, 59, 0.95))'
                     : isSelected
                     ? 'linear-gradient(135deg, rgba(56, 189, 248, 0.3), rgba(30, 41, 59, 0.95))'
-                    : 'rgba(30, 41, 59, 0.85)',
+                    : 'rgba(30, 41, 59, 0.88)',
                   border: `1.5px solid ${
                     isSelected
                       ? '#38bdf8'
                       : isRootNode
                       ? '#818cf8'
-                      : 'rgba(255, 255, 255, 0.12)'
+                      : 'rgba(255, 255, 255, 0.14)'
                   }`,
                   borderRadius: isRootNode ? 14 : 12,
-                  padding: '8px 14px',
+                  padding: '8px 12px',
                   display: 'flex',
                   alignItems: 'center',
-                  justify: 'space-between',
+                  justifyContent: 'space-between',
                   gap: 8,
-                  backdropFilter: 'blur(16px)',
+                  backdropFilter: 'blur(12px)',
                   boxShadow: isSelected
                     ? '0 0 20px rgba(56, 189, 248, 0.4)'
                     : isRootNode
                     ? '0 0 25px rgba(129, 140, 248, 0.3)'
                     : '0 4px 16px rgba(0, 0, 0, 0.4)',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
+                  cursor: isPanning ? 'grabbing' : 'pointer',
+                  transition: 'border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease',
                   zIndex: isSelected ? 15 : isRootNode ? 10 : 5,
                 }}
               >
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <p
+                    title={node.title}
                     style={{
                       color: isSelected || isRootNode ? '#ffffff' : '#f1f5f9',
-                      fontSize: isRootNode ? 14 : 13,
+                      fontSize: isRootNode ? 13.5 : 12.5,
                       fontFamily: 'Outfit, sans-serif',
                       fontWeight: isRootNode ? 700 : 600,
                       lineHeight: 1.3,
@@ -879,15 +1072,20 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
 
                 {hasChildren && (
                   <button
+                    type="button"
+                    className="node-expand-btn"
                     onClick={e => toggleExpand(node.id, e)}
                     style={{
-                      width: 22,
-                      height: 22,
+                      minWidth: 26,
+                      width: 26,
+                      minHeight: 26,
+                      height: 26,
+                      padding: 0,
                       borderRadius: '50%',
                       background: isExpanded ? 'rgba(56, 189, 248, 0.2)' : 'rgba(255, 255, 255, 0.08)',
-                      border: `1px solid ${isExpanded ? '#38bdf8' : 'rgba(255, 255, 255, 0.2)'}`,
-                      color: isExpanded ? '#38bdf8' : '#94a3b8',
-                      fontSize: 11,
+                      border: `1px solid ${isExpanded ? '#38bdf8' : 'rgba(255, 255, 255, 0.25)'}`,
+                      color: isExpanded ? '#38bdf8' : '#cbd5e1',
+                      fontSize: 12,
                       fontFamily: 'Outfit, sans-serif',
                       fontWeight: 'bold',
                       display: 'flex',
@@ -897,9 +1095,9 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
                       flexShrink: 0,
                       transition: 'all 0.2s ease',
                     }}
-                    title={isExpanded ? 'Collapse subtopics' : 'Expand subtopics'}
+                    title={isExpanded ? 'Collapse subtopics' : `Expand ${node.childCount || ''} subtopics`}
                   >
-                    {isExpanded ? '‹' : '›'}
+                    {isExpanded ? '−' : '+'}
                   </button>
                 )}
               </div>
@@ -922,65 +1120,184 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
         />
       )}
 
-      {/* Zoom / Reset Controls */}
+      {/* Subtle pan/zoom hint */}
       <div
+        className="graph-ui-control hidden sm:flex"
         style={{
           position: 'absolute',
           bottom: 14,
-          right: 14,
-          zIndex: 20,
-          display: 'flex',
-          gap: 6,
+          left: 14,
+          zIndex: 25,
+          padding: '4px 10px',
+          borderRadius: 8,
+          background: 'rgba(15, 23, 42, 0.72)',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          color: 'rgba(255, 255, 255, 0.45)',
+          fontSize: 11,
+          fontFamily: 'Outfit, sans-serif',
+          pointerEvents: 'none',
         }}
       >
-        <button
-          onClick={() => setCamera(prev => ({ ...prev, k: Math.min(prev.k * 1.25, 2.5) }))}
+        Drag anywhere to move · Scroll or pinch to zoom
+      </div>
+
+      {/* Expand/Collapse + Zoom / Reset Controls */}
+      <div
+        className="graph-ui-control"
+        style={{
+          position: 'absolute',
+          bottom: 12,
+          right: 12,
+          left: 12,
+          zIndex: 25,
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'flex-end',
+          alignItems: 'center',
+          gap: 6,
+          pointerEvents: 'none',
+        }}
+      >
+        {viewMode === 'tree' && (
+          <div style={{ display: 'flex', gap: 5, pointerEvents: 'auto' }}>
+            <button
+              type="button"
+              onClick={expandAll}
+              style={{
+                padding: '0 10px',
+                minHeight: 34,
+                height: 34,
+                borderRadius: 8,
+                background: 'rgba(15, 23, 42, 0.9)',
+                border: '1px solid rgba(255, 255, 255, 0.14)',
+                color: '#cbd5e1',
+                fontSize: 11,
+                fontFamily: 'Outfit, sans-serif',
+                fontWeight: 600,
+                cursor: 'pointer',
+                backdropFilter: 'blur(12px)',
+              }}
+            >
+              Expand All
+            </button>
+            <button
+              type="button"
+              onClick={collapseToRoot}
+              style={{
+                padding: '0 10px',
+                minHeight: 34,
+                height: 34,
+                borderRadius: 8,
+                background: 'rgba(15, 23, 42, 0.9)',
+                border: '1px solid rgba(255, 255, 255, 0.14)',
+                color: '#cbd5e1',
+                fontSize: 11,
+                fontFamily: 'Outfit, sans-serif',
+                fontWeight: 600,
+                cursor: 'pointer',
+                backdropFilter: 'blur(12px)',
+              }}
+            >
+              Collapse
+            </button>
+          </div>
+        )}
+
+        <div
           style={{
-            width: 32,
-            height: 32,
-            borderRadius: 8,
-            background: 'rgba(15, 23, 42, 0.85)',
-            border: '1px solid rgba(255, 255, 255, 0.12)',
-            color: '#38bdf8',
-            fontSize: 16,
-            fontWeight: 'bold',
-            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            background: 'rgba(15, 23, 42, 0.9)',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
+            borderRadius: 10,
+            padding: '3px',
+            backdropFilter: 'blur(12px)',
+            pointerEvents: 'auto',
           }}
         >
-          +
-        </button>
-        <button
-          onClick={() => setCamera(prev => ({ ...prev, k: Math.max(prev.k * 0.8, 0.3) }))}
-          style={{
-            width: 32,
-            height: 32,
-            borderRadius: 8,
-            background: 'rgba(15, 23, 42, 0.85)',
-            border: '1px solid rgba(255, 255, 255, 0.12)',
-            color: '#38bdf8',
-            fontSize: 16,
-            fontWeight: 'bold',
-            cursor: 'pointer',
-          }}
-        >
-          -
-        </button>
-        <button
-          onClick={fitCamera}
-          style={{
-            padding: '4px 12px',
-            borderRadius: 8,
-            background: 'rgba(15, 23, 42, 0.85)',
-            border: '1px solid rgba(255, 255, 255, 0.12)',
-            color: '#38bdf8',
-            fontSize: 12,
-            fontFamily: 'Outfit, sans-serif',
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          ⊞ Fit View
-        </button>
+          <button
+            type="button"
+            onClick={() => zoomBy(0.8)}
+            aria-label="Zoom out"
+            style={{
+              minWidth: 32,
+              width: 32,
+              minHeight: 32,
+              height: 32,
+              borderRadius: 7,
+              background: 'rgba(255, 255, 255, 0.05)',
+              border: 'none',
+              color: '#38bdf8',
+              fontSize: 16,
+              fontWeight: 'bold',
+              cursor: 'pointer',
+            }}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            onClick={fitCamera}
+            title="Reset zoom & center tree"
+            style={{
+              padding: '0 8px',
+              minHeight: 32,
+              height: 32,
+              borderRadius: 7,
+              background: 'transparent',
+              border: 'none',
+              color: '#e2e8f0',
+              fontSize: 11,
+              fontFamily: 'JetBrains Mono, monospace',
+              fontWeight: 600,
+              cursor: 'pointer',
+              minWidth: 46,
+            }}
+          >
+            {Math.round(camera.k * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => zoomBy(1.25)}
+            aria-label="Zoom in"
+            style={{
+              minWidth: 32,
+              width: 32,
+              minHeight: 32,
+              height: 32,
+              borderRadius: 7,
+              background: 'rgba(255, 255, 255, 0.05)',
+              border: 'none',
+              color: '#38bdf8',
+              fontSize: 16,
+              fontWeight: 'bold',
+              cursor: 'pointer',
+            }}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={fitCamera}
+            style={{
+              padding: '0 10px',
+              minHeight: 32,
+              height: 32,
+              borderRadius: 7,
+              background: 'rgba(56, 189, 248, 0.14)',
+              border: '1px solid rgba(56, 189, 248, 0.3)',
+              color: '#7dd3fc',
+              fontSize: 11,
+              fontFamily: 'Outfit, sans-serif',
+              fontWeight: 600,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            ⊞ Fit View
+          </button>
+        </div>
       </div>
     </div>
   )
