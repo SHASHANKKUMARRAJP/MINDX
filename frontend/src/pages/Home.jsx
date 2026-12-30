@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useDropzone } from 'react-dropzone'
-import { generalAnalyze, buildNotebook, notebookAction, notebookChat, generateNotebookSlides, analyzeGithubRepo, askGithubRepo, extractKnowledge } from '../services/api'
+import { generalAnalyze, buildNotebook, notebookAction, notebookChat, generateNotebookSlides, generateNotebookFlashcards, analyzeGithubRepo, askGithubRepo, extractKnowledge } from '../services/api'
 import NotebookContextPanel from '../components/NotebookContextPanel'
 import NotebookGraph from '../components/NotebookGraph'
 import KnowledgeGraph from '../components/KnowledgeGraph'
@@ -610,66 +610,370 @@ function ReportView({ nodes = [], summary = '', keyThemes = [], files = [] }) {
   )
 }
 
-function FlashcardsView({ nodes = [] }) {
+function FlashcardsView({ nodes = [], edges = [], summary = '', keyThemes = [], sourceCtx = '', aiDeck = null, setAiDeck = null }) {
   const [index, setIndex] = useState(0)
   const [flipped, setFlipped] = useState(false)
+  const [showHint, setShowHint] = useState(false)
   const [mastered, setMastered] = useState(new Set())
+  const [generating, setGenerating] = useState(false)
+  const [genErr, setGenErr] = useState(null)
+  const [order, setOrder] = useState(null)
 
-  if (!nodes.length) return null
-  const current = nodes[index] || nodes[0]
-  const isMastered = mastered.has(current.id)
+  const instantCards = useMemo(() => {
+    const safeNodes = Array.isArray(nodes) ? nodes : []
+    const safeEdges = Array.isArray(edges) ? edges : []
+    const nodeMap = new Map(safeNodes.map(n => [n.id, n]))
+    const childMap = new Map()
+    safeNodes.forEach(n => {
+      if (n.parent_id) {
+        if (!childMap.has(n.parent_id)) childMap.set(n.parent_id, [])
+        childMap.get(n.parent_id).push(n)
+      }
+    })
+    const diffs = ['Easy', 'Medium', 'Hard']
+
+    return safeNodes.map((n, i) => {
+      const children = childMap.get(n.id) || []
+      const related = safeEdges
+        .filter(e => e.source === n.id || e.target === n.id)
+        .map(e => nodeMap.get(e.source === n.id ? e.target : e.source))
+        .filter(Boolean)
+        .slice(0, 3)
+
+      const keyPoints = children.length
+        ? children.slice(0, 4).map(c => `${c.title}: ${c.description || 'Related sub-topic.'}`)
+        : related.map(r => `Connects to ${r.title}: ${r.description || 'Linked concept.'}`)
+
+      const answerParts = [n.description || 'Core concept extracted from your source documents.']
+      if (children.length) {
+        answerParts.push(`It breaks down into: ${children.slice(0, 4).map(c => c.title).join(', ')}.`)
+      } else if (related.length) {
+        answerParts.push(`Closely linked to ${related.map(r => r.title).join(', ')}.`)
+      }
+
+      return {
+        card_number: i + 1,
+        topic: (n.type || n.category || 'Core Concept').toString(),
+        difficulty: diffs[i % 3],
+        question: `What is "${n.title}", and how does it fit into the overall topic?`,
+        hint: children.length
+          ? `Think about the ${children.length} sub-topic(s) under this concept.`
+          : related.length
+            ? `Think about how it connects to "${related[0].title}".`
+            : `Consider the core definition and role of this ${n.type || 'concept'}.`,
+        answer: answerParts.join(' '),
+        key_points: keyPoints.length ? keyPoints : [n.description || 'Key takeaway from source material.'],
+        example_or_formula: null,
+        memory_tip: children.length
+          ? `Remember the branch: ${n.title} → ${children.slice(0, 2).map(c => c.title).join(' + ')}`
+          : null,
+      }
+    })
+  }, [nodes, edges])
+
+  const generateDeepDeck = useCallback(async () => {
+    if (!nodes?.length && !sourceCtx) return
+    setGenerating(true)
+    setGenErr(null)
+    try {
+      const data = await generateNotebookFlashcards(sourceCtx, nodes, summary, keyThemes)
+      if (setAiDeck) setAiDeck(data)
+      setOrder(null)
+      setIndex(0)
+      setFlipped(false)
+      setShowHint(false)
+    } catch (err) {
+      setGenErr(err.response?.data?.detail || err.message || 'Could not generate deep flashcards — showing concept cards.')
+    } finally {
+      setGenerating(false)
+    }
+  }, [sourceCtx, nodes, summary, keyThemes, setAiDeck])
+
+  useEffect(() => {
+    if (!aiDeck && !generating && !genErr && (nodes?.length > 0 || sourceCtx)) {
+      generateDeepDeck()
+    }
+  }, [aiDeck, generating, genErr, nodes, sourceCtx, generateDeepDeck])
+
+  const baseCards = aiDeck?.cards?.length ? aiDeck.cards : instantCards
+  const cards = useMemo(() => {
+    if (!order || order.length !== baseCards.length) return baseCards
+    return order.map(idx => baseCards[idx]).filter(Boolean)
+  }, [baseCards, order])
+
+  // Keyboard shortcuts: Space to flip, ArrowLeft / ArrowRight to navigate
+  useEffect(() => {
+    const onKey = e => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return
+      if (e.code === 'Space') {
+        e.preventDefault()
+        setFlipped(v => !v)
+      } else if (e.key === 'ArrowRight') {
+        setFlipped(false); setShowHint(false)
+        setIndex(i => Math.min(cards.length - 1, i + 1))
+      } else if (e.key === 'ArrowLeft') {
+        setFlipped(false); setShowHint(false)
+        setIndex(i => Math.max(0, i - 1))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [cards.length])
+
+  if (!cards.length) return null
+  const safeIndex = Math.min(index, cards.length - 1)
+  const current = cards[safeIndex] || cards[0]
+  const cardId = `${aiDeck ? 'ai' : 'inst'}-${current.card_number}-${current.question?.slice(0, 12)}`
+  const isMastered = mastered.has(cardId)
+  const masteredPct = Math.round((mastered.size / cards.length) * 100)
 
   const toggleMastered = () => {
     setMastered(prev => {
       const next = new Set(prev)
-      if (next.has(current.id)) next.delete(current.id)
-      else next.add(current.id)
+      if (next.has(cardId)) next.delete(cardId)
+      else next.add(cardId)
       return next
     })
   }
 
+  const handleShuffle = () => {
+    const idxs = baseCards.map((_, i) => i)
+    for (let i = idxs.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[idxs[i], idxs[j]] = [idxs[j], idxs[i]]
+    }
+    setOrder(idxs)
+    setIndex(0)
+    setFlipped(false)
+    setShowHint(false)
+  }
+
+  const diffStyle = {
+    Easy:   { color: '#34d399', bg: 'rgba(16,185,129,0.14)', border: 'rgba(16,185,129,0.35)' },
+    Medium: { color: '#fbbf24', bg: 'rgba(245,158,11,0.14)', border: 'rgba(245,158,11,0.35)' },
+    Hard:   { color: '#f87171', bg: 'rgba(239,68,68,0.14)', border: 'rgba(239,68,68,0.35)' },
+  }[current.difficulty] || { color: '#38bdf8', bg: 'rgba(0,212,255,0.14)', border: 'rgba(0,212,255,0.35)' }
+
   return (
-    <div style={{ padding: 24, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: '#040810' }}>
-      <div style={{ width: '100%', maxWidth: 540, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginBottom: 16 }}>
-          <span style={{ padding: '3px 10px', borderRadius: 99, fontSize: 11, background: 'rgba(236,72,153,0.15)', color: '#ec4899', border: '1px solid rgba(236,72,153,0.3)', fontFamily: 'Outfit', fontWeight: 700 }}>
-            🎴 FLASHCARDS ({index + 1} / {nodes.length})
-          </span>
-          <span style={{ fontSize: 12, color: '#34d399', fontFamily: 'Outfit', fontWeight: 600 }}>
-            ✓ {mastered.size} Mastered
-          </span>
+    <div style={{ padding: '14px 12px', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', background: 'radial-gradient(circle at 50% 25%, rgba(236,72,153,0.08) 0%, #040810 100%)', overflowY: 'auto', gap: 12 }}>
+      <div style={{ width: '100%', maxWidth: 680, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {/* Top Bar */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ padding: '3px 10px', borderRadius: 99, fontSize: 11, background: 'rgba(236,72,153,0.15)', color: '#ec4899', border: '1px solid rgba(236,72,153,0.3)', fontFamily: 'Outfit', fontWeight: 700 }}>
+              🎴 FLASHCARDS ({safeIndex + 1} / {cards.length})
+            </span>
+            {aiDeck ? (
+              <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 10, background: 'rgba(16,185,129,0.15)', color: '#34d399', border: '1px solid rgba(16,185,129,0.3)', fontFamily: 'Outfit', fontWeight: 600 }}>
+                ✦ AI Active Recall
+              </span>
+            ) : generating ? (
+              <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 10, background: 'rgba(124,58,237,0.2)', color: '#c4b5fd', border: '1px solid rgba(124,58,237,0.35)', fontFamily: 'Outfit', fontWeight: 600 }}>
+                Generating deep cards…
+              </span>
+            ) : null}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 11.5, color: '#34d399', fontFamily: 'Outfit', fontWeight: 600 }}>
+              ✓ {mastered.size}/{cards.length} ({masteredPct}%)
+            </span>
+            <button
+              type="button"
+              onClick={handleShuffle}
+              style={{ padding: '4px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', color: '#cbd5e1', fontSize: 11, fontFamily: 'Outfit', fontWeight: 600, cursor: 'pointer' }}
+            >
+              ⇄ Shuffle
+            </button>
+            <button
+              type="button"
+              onClick={generateDeepDeck}
+              disabled={generating}
+              style={{ padding: '4px 10px', borderRadius: 8, background: 'rgba(124,58,237,0.18)', border: '1px solid rgba(124,58,237,0.35)', color: '#c4b5fd', fontSize: 11, fontFamily: 'Outfit', fontWeight: 600, cursor: generating ? 'wait' : 'pointer' }}
+            >
+              {generating ? '⏳…' : '↻ Regenerate'}
+            </button>
+          </div>
         </div>
 
-        <div onClick={() => setFlipped(v => !v)}
-          style={{ width: '100%', height: 280, perspective: 1000, cursor: 'pointer', marginBottom: 20 }}>
-          <motion.div animate={{ rotateY: flipped ? 180 : 0 }} transition={{ duration: 0.5 }}
-            style={{ width: '100%', height: '100%', position: 'relative', transformStyle: 'preserve-3d', borderRadius: 20 }}>
-            <div style={{ position: 'absolute', inset: 0, backfaceVisibility: 'hidden', background: 'linear-gradient(135deg,rgba(0,212,255,0.08),rgba(124,58,237,0.12))', border: `2px solid ${isMastered ? '#10b981' : 'rgba(0,212,255,0.3)'}`, borderRadius: 20, padding: 30, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignItems: 'center', textAlign: 'center' }}>
-              <span style={{ fontSize: 11, color: '#00d4ff', fontFamily: 'Outfit', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }}>{current.category || 'Concept'}</span>
-              <h2 style={{ fontFamily: 'Outfit', fontWeight: 800, fontSize: 24, color: 'white' }}>{current.title}</h2>
-              <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)', fontFamily: 'Outfit' }}>Click card to reveal definition ↷</span>
+        {/* Mastery Progress Bar */}
+        <div style={{ width: '100%', height: 5, borderRadius: 99, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+          <div style={{ width: `${masteredPct}%`, height: '100%', borderRadius: 99, background: 'linear-gradient(90deg, #10b981, #00d4ff)', transition: 'width 0.3s ease' }} />
+        </div>
+
+        {genErr && (
+          <div style={{ padding: '7px 12px', borderRadius: 10, background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.28)', fontSize: 11.5, color: '#fcd34d', fontFamily: 'Outfit' }}>
+            ⚠ {genErr}
+          </div>
+        )}
+
+        {/* Rich Flippable Card (Dynamic height so content never clips!) */}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={`${cardId}-${flipped ? 'back' : 'front'}`}
+            initial={{ opacity: 0, rotateY: flipped ? -18 : 18, scale: 0.98 }}
+            animate={{ opacity: 1, rotateY: 0, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.98 }}
+            transition={{ duration: 0.24 }}
+            onClick={() => setFlipped(v => !v)}
+            style={{
+              width: '100%',
+              minHeight: 330,
+              cursor: 'pointer',
+              background: flipped
+                ? 'linear-gradient(155deg, rgba(88,28,135,0.32), rgba(7,12,24,0.96))'
+                : 'linear-gradient(155deg, rgba(0,212,255,0.1), rgba(15,23,42,0.94))',
+              border: `2px solid ${isMastered ? '#10b981' : flipped ? 'rgba(167,139,250,0.45)' : 'rgba(0,212,255,0.32)'}`,
+              borderRadius: 20,
+              padding: '22px 20px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 14,
+              boxShadow: '0 20px 55px rgba(0,0,0,0.6)',
+            }}
+          >
+            {/* Card Header */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 10.5, padding: '2px 9px', borderRadius: 99, background: flipped ? 'rgba(167,139,250,0.2)' : 'rgba(0,212,255,0.15)', color: flipped ? '#c4b5fd' : '#38bdf8', fontFamily: 'Outfit', textTransform: 'uppercase', letterSpacing: '0.07em', fontWeight: 700 }}>
+                  {flipped ? 'ANSWER & BREAKDOWN' : 'QUESTION'}
+                </span>
+                <span style={{ fontSize: 10.5, padding: '2px 9px', borderRadius: 99, background: 'rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.7)', fontFamily: 'Outfit', fontWeight: 600 }}>
+                  {current.topic}
+                </span>
+              </div>
+              <span style={{ fontSize: 10.5, padding: '2px 9px', borderRadius: 99, background: diffStyle.bg, color: diffStyle.color, border: `1px solid ${diffStyle.border}`, fontFamily: 'Outfit', fontWeight: 700 }}>
+                {current.difficulty}
+              </span>
             </div>
-            <div style={{ position: 'absolute', inset: 0, backfaceVisibility: 'hidden', transform: 'rotateY(180deg)', background: 'linear-gradient(135deg,rgba(124,58,237,0.15),rgba(4,8,16,0.95))', border: '2px solid rgba(124,58,237,0.4)', borderRadius: 20, padding: 30, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', alignItems: 'center', textAlign: 'center' }}>
-              <span style={{ fontSize: 11, color: '#a78bfa', fontFamily: 'Outfit', fontWeight: 700 }}>DEFINITION &amp; INSIGHT</span>
-              <p style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.9)', lineHeight: 1.6, fontFamily: 'Inter' }}>{current.description}</p>
-              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', fontFamily: 'Outfit' }}>Click to flip back ↶</span>
+
+            {/* FRONT SIDE */}
+            {!flipped && (
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', textAlign: 'center', gap: 14, padding: '12px 4px' }}>
+                <h2 style={{ fontFamily: 'Outfit', fontWeight: 800, fontSize: 'clamp(19px, 3.2vw, 24px)', color: 'white', lineHeight: 1.38, maxWidth: 560 }}>
+                  {current.question}
+                </h2>
+
+                {current.hint && (
+                  <div onClick={e => e.stopPropagation()} style={{ maxWidth: 500, width: '100%' }}>
+                    {!showHint ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowHint(true)}
+                        style={{ padding: '5px 12px', borderRadius: 99, background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)', color: '#fcd34d', fontSize: 11.5, fontFamily: 'Outfit', fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        💡 Show Hint
+                      </button>
+                    ) : (
+                      <div style={{ padding: '9px 13px', borderRadius: 12, background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.28)', fontSize: 12.5, color: '#fde68a', fontFamily: 'Inter', lineHeight: 1.5 }}>
+                        <strong style={{ fontFamily: 'Outfit' }}>Hint:</strong> {current.hint}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* BACK SIDE */}
+            {flipped && (
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 12, textAlign: 'left' }}>
+                <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 12, padding: '12px 14px', borderLeft: '3px solid #a78bfa' }}>
+                  <p style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.92)', lineHeight: 1.65, fontFamily: 'Inter', margin: 0 }}>
+                    {current.answer}
+                  </p>
+                </div>
+
+                {current.key_points?.length > 0 && (
+                  <div>
+                    <p style={{ fontSize: 10.5, fontFamily: 'Outfit', fontWeight: 700, color: '#7dd3fc', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
+                      Key Recall Points
+                    </p>
+                    <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                      {current.key_points.map((kp, i) => (
+                        <li key={i} style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.82)', lineHeight: 1.5, fontFamily: 'Inter' }}>
+                          {kp}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {current.example_or_formula && (
+                  <div style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(236,72,153,0.09)', border: '1px solid rgba(236,72,153,0.28)' }}>
+                    <p style={{ fontSize: 10, fontFamily: 'Outfit', fontWeight: 700, color: '#f9a8d4', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 3 }}>
+                      Example / Formula
+                    </p>
+                    <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.88)', fontFamily: 'JetBrains Mono, Inter, monospace', lineHeight: 1.5, whiteSpace: 'pre-wrap', margin: 0 }}>
+                      {current.example_or_formula}
+                    </p>
+                  </div>
+                )}
+
+                {current.memory_tip && (
+                  <div style={{ padding: '9px 12px', borderRadius: 10, background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.28)' }}>
+                    <p style={{ fontSize: 12, color: '#a7f3d0', fontFamily: 'Outfit', lineHeight: 1.45, margin: 0 }}>
+                      <strong>🧠 Memory Tip:</strong> <span style={{ color: 'rgba(236,253,245,0.9)' }}>{current.memory_tip}</span>
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Footer */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 10, fontSize: 11, color: 'rgba(255,255,255,0.42)', fontFamily: 'Outfit' }}>
+              <span>{flipped ? 'Tap card to return to question ↶' : 'Tap card to reveal detailed answer ↷'}</span>
+              <span className="hidden sm:inline">Space: Flip · ←/→: Navigate</span>
             </div>
           </motion.div>
-        </div>
+        </AnimatePresence>
 
-        <div style={{ display: 'flex', gap: 10, width: '100%', justifyContent: 'center' }}>
-          <button onClick={() => { setFlipped(false); setIndex(i => Math.max(0, i - 1)) }} disabled={index === 0}
-            style={{ padding: '8px 16px', borderRadius: 10, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: 'white', cursor: index === 0 ? 'not-allowed' : 'pointer', fontFamily: 'Outfit', fontWeight: 600 }}>
-            ← Previous
+        {/* Action Buttons */}
+        <div style={{ display: 'flex', gap: 8, width: '100%', justifyContent: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => { setFlipped(false); setShowHint(false); setIndex(i => Math.max(0, i - 1)) }}
+            disabled={safeIndex === 0}
+            style={{ padding: '9px 16px', borderRadius: 10, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', color: safeIndex === 0 ? 'rgba(255,255,255,0.3)' : 'white', cursor: safeIndex === 0 ? 'not-allowed' : 'pointer', fontFamily: 'Outfit', fontWeight: 600, fontSize: 13 }}
+          >
+            ← Prev
           </button>
-          <button onClick={toggleMastered}
-            style={{ padding: '8px 20px', borderRadius: 10, background: isMastered ? 'rgba(16,185,129,0.2)' : 'rgba(255,255,255,0.08)', border: `1px solid ${isMastered ? '#10b981' : 'rgba(255,255,255,0.2)'}`, color: isMastered ? '#34d399' : 'white', cursor: 'pointer', fontFamily: 'Outfit', fontWeight: 700 }}>
-            {isMastered ? '✓ Mastered' : 'Mark as Mastered'}
+          <button
+            type="button"
+            onClick={toggleMastered}
+            style={{ padding: '9px 20px', borderRadius: 10, background: isMastered ? 'rgba(16,185,129,0.22)' : 'rgba(255,255,255,0.08)', border: `1px solid ${isMastered ? '#10b981' : 'rgba(255,255,255,0.2)'}`, color: isMastered ? '#34d399' : 'white', cursor: 'pointer', fontFamily: 'Outfit', fontWeight: 700, fontSize: 13 }}
+          >
+            {isMastered ? '✓ Mastered' : 'Mark Mastered'}
           </button>
-          <button onClick={() => { setFlipped(false); setIndex(i => Math.min(nodes.length - 1, i + 1)) }} disabled={index === nodes.length - 1}
-            style={{ padding: '8px 16px', borderRadius: 10, background: 'linear-gradient(135deg,#00d4ff,#7c3aed)', border: 'none', color: 'white', cursor: index === nodes.length - 1 ? 'not-allowed' : 'pointer', fontFamily: 'Outfit', fontWeight: 600 }}>
+          <button
+            type="button"
+            onClick={() => { setFlipped(false); setShowHint(false); setIndex(i => Math.min(cards.length - 1, i + 1)) }}
+            disabled={safeIndex === cards.length - 1}
+            style={{ padding: '9px 16px', borderRadius: 10, background: safeIndex === cards.length - 1 ? 'rgba(255,255,255,0.06)' : 'linear-gradient(135deg,#00d4ff,#7c3aed)', border: 'none', color: safeIndex === cards.length - 1 ? 'rgba(255,255,255,0.3)' : 'white', cursor: safeIndex === cards.length - 1 ? 'not-allowed' : 'pointer', fontFamily: 'Outfit', fontWeight: 600, fontSize: 13 }}
+          >
             Next →
           </button>
+        </div>
+
+        {/* Scrollable Quick Jump Dots */}
+        <div className="scrollbar-none" style={{ display: 'flex', gap: 5, justifyContent: 'center', flexWrap: 'wrap', paddingBottom: 4 }}>
+          {cards.map((c, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => { setFlipped(false); setShowHint(false); setIndex(i) }}
+              aria-label={`Go to card ${i + 1}`}
+              style={{
+                width: i === safeIndex ? 24 : 8,
+                height: 8,
+                borderRadius: 4,
+                border: 'none',
+                background: i === safeIndex ? '#ec4899' : 'rgba(255,255,255,0.18)',
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+              }}
+            />
+          ))}
         </div>
       </div>
     </div>
@@ -907,9 +1211,10 @@ function NotebookWorkspace({ files, onClose }) {
 
   const [sourceCtx, setSourceCtx] = useState('')
   const [aiSlidesDeck, setAiSlidesDeck] = useState(null)
+  const [aiFlashcardsDeck, setAiFlashcardsDeck] = useState(null)
 
   const doBuild = async () => {
-    setBuilding(true); setBuildErr(null); setGraphData(null); setAiSlidesDeck(null)
+    setBuilding(true); setBuildErr(null); setGraphData(null); setAiSlidesDeck(null); setAiFlashcardsDeck(null)
     setSelectedNode(null); setAiResponse(null); setChatMsgs([])
     try {
       const d = await buildNotebook(files)
@@ -1007,7 +1312,7 @@ function NotebookWorkspace({ files, onClose }) {
 
         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
           {hasGraph && (
-            <button onClick={() => { setGraphData(null); setAiSlidesDeck(null); setSelectedNode(null); setAiResponse(null); setChatMsgs([]) }}
+            <button onClick={() => { setGraphData(null); setAiSlidesDeck(null); setAiFlashcardsDeck(null); setSelectedNode(null); setAiResponse(null); setChatMsgs([]) }}
               style={{ padding: '4px 10px', borderRadius: 7, fontSize: 11, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.4)', fontFamily: 'Outfit', cursor: 'pointer' }}>
               ↺ Reset
             </button>
@@ -1073,7 +1378,17 @@ function NotebookWorkspace({ files, onClose }) {
         />
       )}
       {workspaceView === 'report' && <ReportView nodes={graphData?.nodes} summary={summary} keyThemes={keyThemes} files={files} />}
-      {workspaceView === 'flashcards' && <FlashcardsView nodes={graphData?.nodes} />}
+      {workspaceView === 'flashcards' && (
+        <FlashcardsView
+          nodes={graphData?.nodes}
+          edges={graphData?.edges}
+          summary={summary}
+          keyThemes={keyThemes}
+          sourceCtx={sourceCtx}
+          aiDeck={aiFlashcardsDeck}
+          setAiDeck={setAiFlashcardsDeck}
+        />
+      )}
       {workspaceView === 'quiz' && <QuizView nodes={graphData?.nodes} />}
       {workspaceView === 'infographic' && <InfographicView nodes={graphData?.nodes} summary={summary} keyThemes={keyThemes} files={files} />}
       {workspaceView === 'table' && <DataTableView nodes={graphData?.nodes} />}

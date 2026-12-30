@@ -239,6 +239,24 @@ class NotebookSlidesResponse(BaseModel):
     total_slides: int
 
 
+class FlashcardItem(BaseModel):
+    card_number: int
+    topic: str = "Core Concept"
+    difficulty: str = "Medium"      # Easy | Medium | Hard
+    question: str
+    hint: Optional[str] = None
+    answer: str
+    key_points: List[str] = []
+    example_or_formula: Optional[str] = None
+    memory_tip: Optional[str] = None
+
+
+class NotebookFlashcardsResponse(BaseModel):
+    deck_title: str
+    cards: List[FlashcardItem]
+    total_cards: int
+
+
 # ── GitHub Repository Analysis ──────────────────────────────────
 class GithubImportantFile(BaseModel):
     path: str

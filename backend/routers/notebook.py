@@ -10,12 +10,14 @@ from services.gemini_service import (
     notebook_ai_action,
     notebook_chat,
     notebook_generate_slides,
+    notebook_generate_flashcards,
 )
 from schemas.models import (
     NotebookBuildResponse,
     NotebookActionResponse,
     NotebookChatResponse,
     NotebookSlidesResponse,
+    NotebookFlashcardsResponse,
 )
 
 router = APIRouter()
@@ -282,4 +284,42 @@ async def notebook_slides_endpoint(
 
     except Exception as e:
         print(f"[Notebook Slides Error] {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/notebook/flashcards", response_model=NotebookFlashcardsResponse)
+async def notebook_flashcards_endpoint(
+    source_context: Optional[str] = Form(""),
+    nodes_json: Optional[str] = Form("[]"),
+    summary: Optional[str] = Form(""),
+    key_themes_json: Optional[str] = Form("[]"),
+):
+    """
+    Generate substantive active-recall flashcards grounded in uploaded notebook sources.
+    """
+    try:
+        try:
+            parsed_nodes = json.loads(nodes_json) if nodes_json else []
+            if not isinstance(parsed_nodes, list):
+                parsed_nodes = []
+        except (ValueError, TypeError):
+            parsed_nodes = []
+
+        try:
+            parsed_themes = json.loads(key_themes_json) if key_themes_json else []
+            if not isinstance(parsed_themes, list):
+                parsed_themes = []
+        except (ValueError, TypeError):
+            parsed_themes = []
+
+        result = await notebook_generate_flashcards(
+            source_context=source_context or "",
+            nodes=parsed_nodes,
+            summary=summary or "",
+            key_themes=parsed_themes,
+        )
+        return result
+
+    except Exception as e:
+        print(f"[Notebook Flashcards Error] {e}")
         raise HTTPException(status_code=500, detail=str(e))

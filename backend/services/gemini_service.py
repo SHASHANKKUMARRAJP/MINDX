@@ -2569,6 +2569,183 @@ async def notebook_generate_slides(
     return _fallback_generate_slides(source_context, safe_nodes, summary, safe_themes)
 
 
+# ── Notebook Rich Flashcard Generator ───────────────────────────
+NOTEBOOK_FLASHCARDS_SYSTEM = """You are an expert educator and exam-prep specialist.
+Generate a RICH, study-ready deck of 10 to 15 active-recall flashcards grounded strictly in the uploaded document text and concept hierarchy.
+
+QUALITY RULES:
+- DO NOT produce shallow 1-line flashcards! Each card should contain enough substance for genuine learning and exam revision.
+- `question`: A clear, specific active-recall question (not just a bare word — ask "What is...", "How does... work?", "Compare X and Y", "Why is... important?", "Explain the steps/components of...").
+- `hint`: A short, helpful clue that nudges recall without giving away the full answer.
+- `answer`: A thorough 2–4 sentence explanation grounded directly in the source text.
+- `key_points`: 2 to 4 crisp bullet facts/steps the learner must remember.
+- `example_or_formula`: A concrete real-world example, formula, or application from the source (or null if none fits).
+- `memory_tip`: A practical mnemonic, analogy, or exam tip to remember the card easily.
+- Mix `difficulty` across "Easy", "Medium", and "Hard".
+
+Return ONLY valid JSON:
+{
+  "deck_title": "Clear Deck Title",
+  "cards": [
+    {
+      "card_number": 1,
+      "topic": "Short Category / Topic",
+      "difficulty": "Easy|Medium|Hard",
+      "question": "Clear active-recall question?",
+      "hint": "Helpful short clue",
+      "answer": "Detailed 2-4 sentence explanation grounded in the source.",
+      "key_points": [
+        "Recall point 1",
+        "Recall point 2",
+        "Recall point 3"
+      ],
+      "example_or_formula": "Concrete example or formula (or null)",
+      "memory_tip": "Quick tip or analogy to remember this"
+    }
+  ]
+}"""
+
+
+def _fallback_generate_flashcards(source_context: str, nodes: list, summary: str, key_themes: list) -> dict:
+    """Build substantive flashcards from concept nodes, hierarchy, and matched source sentences."""
+    safe_nodes = [n for n in (nodes or []) if isinstance(n, dict)]
+    root = next((n for n in safe_nodes if n.get("is_root") or n.get("id") == "root"), safe_nodes[0] if safe_nodes else None)
+    deck_title = (root.get("title") if root else None) or "Study Flashcard Deck"
+
+    ctx_sentences = []
+    if source_context:
+        cleaned = re.sub(r"SOURCE FILE:.*", "", source_context)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        ctx_sentences = [p.strip() for p in re.split(r"(?<=[.!?])\s+", cleaned) if 35 <= len(p.strip()) <= 240]
+
+    child_map = {}
+    for n in safe_nodes:
+        pid = n.get("parent_id")
+        if pid:
+            child_map.setdefault(pid, []).append(n)
+
+    difficulties = ["Easy", "Medium", "Hard"]
+    cards = []
+    for idx, n in enumerate(safe_nodes[:14], start=1):
+        title = str(n.get("title") or f"Concept {idx}")
+        desc = str(n.get("description") or f"Core concept covered in {deck_title}.")
+        topic = str(n.get("type") or n.get("category") or "Core Concept").title()
+        children = child_map.get(n.get("id"), [])
+
+        keywords = [w.lower() for w in re.findall(r"[A-Za-z]{4,}", title)][:4]
+        matched = []
+        for s in ctx_sentences:
+            if any(k in s.lower() for k in keywords) and s not in matched:
+                matched.append(s)
+            if len(matched) >= 3:
+                break
+
+        answer_parts = [desc]
+        if matched and matched[0] not in desc:
+            answer_parts.append(matched[0])
+        if children:
+            child_names = ", ".join(str(c.get("title")) for c in children[:4])
+            answer_parts.append(f"Key sub-concepts include: {child_names}.")
+
+        key_points = [
+            f"{c.get('title')}: {c.get('description') or 'Sub-topic from source.'}"
+            for c in children[:3]
+        ]
+        for s in matched:
+            if len(key_points) >= 3:
+                break
+            key_points.append(s)
+        if not key_points:
+            key_points = [
+                desc,
+                f"Belongs to the {topic} domain of {deck_title}.",
+            ]
+
+        cards.append({
+            "card_number": idx,
+            "topic": topic,
+            "difficulty": difficulties[(idx - 1) % 3],
+            "question": f"What is {title}, and why is it important in {deck_title}?",
+            "hint": f"Think about the {topic.lower()} role of this concept" + (f" and its link to {children[0].get('title')}." if children else "."),
+            "answer": " ".join(answer_parts),
+            "key_points": key_points[:4],
+            "example_or_formula": matched[-1] if len(matched) >= 2 else None,
+            "memory_tip": f"Anchor \"{title}\" to {children[0].get('title') if children else (key_themes[0] if key_themes else deck_title)} when recalling this card.",
+        })
+
+    return {
+        "deck_title": deck_title,
+        "cards": cards,
+        "total_cards": len(cards),
+    }
+
+
+async def notebook_generate_flashcards(
+    source_context: str = "",
+    nodes: Optional[list] = None,
+    summary: str = "",
+    key_themes: Optional[list] = None,
+) -> dict:
+    """Generate substantive active-recall flashcards grounded in uploaded notebook sources."""
+    safe_nodes = nodes or []
+    safe_themes = key_themes or []
+
+    nodes_outline = "\n".join(
+        f"- [{n.get('type', 'concept')}] {n.get('title', '')}: {n.get('description', '')}"
+        for n in safe_nodes[:25]
+        if isinstance(n, dict)
+    )
+
+    prompt = (
+        f"{NOTEBOOK_FLASHCARDS_SYSTEM}\n\n"
+        f"DOCUMENT SUMMARY:\n{summary or '(derive from source text)'}\n\n"
+        f"KEY THEMES:\n{', '.join(str(t) for t in safe_themes) or '(derive from source text)'}\n\n"
+        f"CONCEPT OUTLINE:\n{nodes_outline or '(none)'}\n\n"
+        f"SOURCE TEXT:\n{(source_context or '')[:30000]}"
+    )
+
+    try:
+        response = await asyncio.wait_for(
+            asyncio.to_thread(_generate_with_fallback, prompt, 0.3),
+            timeout=45.0,
+        )
+        data = _extract_json(response.text)
+        if isinstance(data, dict) and isinstance(data.get("cards"), list) and len(data["cards"]) >= 2:
+            valid_diff = {"Easy", "Medium", "Hard"}
+            clean_cards = []
+            for idx, c in enumerate(data["cards"], start=1):
+                if not isinstance(c, dict) or not c.get("question"):
+                    continue
+                diff = str(c.get("difficulty") or "Medium").title()
+                if diff not in valid_diff:
+                    diff = "Medium"
+                try:
+                    c_num = int(c.get("card_number") or idx)
+                except (TypeError, ValueError):
+                    c_num = idx
+                clean_cards.append({
+                    "card_number": c_num,
+                    "topic": str(c.get("topic") or "Core Concept"),
+                    "difficulty": diff,
+                    "question": str(c.get("question")),
+                    "hint": str(c.get("hint")) if c.get("hint") else None,
+                    "answer": str(c.get("answer") or ""),
+                    "key_points": [str(kp) for kp in (c.get("key_points") or []) if str(kp).strip()],
+                    "example_or_formula": str(c.get("example_or_formula")) if c.get("example_or_formula") else None,
+                    "memory_tip": str(c.get("memory_tip")) if c.get("memory_tip") else None,
+                })
+            if clean_cards:
+                return {
+                    "deck_title": str(data.get("deck_title") or "Study Flashcard Deck"),
+                    "cards": clean_cards,
+                    "total_cards": len(clean_cards),
+                }
+    except Exception as e:
+        print(f"[Notebook Flashcards] Gemini call failed, using rich fallback: {e}")
+
+    return _fallback_generate_flashcards(source_context, safe_nodes, summary, safe_themes)
+
+
 # ── GitHub Repository Analysis ──────────────────────────────────
 GITHUB_ANALYSIS_SYSTEM = """You are MINDX Nexus GitHub Repository Analyst — an elite software architect and codebase auditor.
 Analyze the provided public GitHub repository files, directory tree, configuration, dependencies, and README.
