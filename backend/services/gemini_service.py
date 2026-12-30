@@ -731,21 +731,38 @@ async def extract_knowledge(texts: list[str], filenames: list[str]) -> dict:
 
 
 # ── App Builder ──────────────────────────────────────────────────
-APP_BUILDER_SYSTEM = """You are an expert React developer and UI designer. Generate a complete, working React component based on the user's prompt.
-Return ONLY valid JSON with this structure:
+APP_BUILDER_SYSTEM = """You are a principal full-stack web architect and UI/UX designer.
+Build a COMPLETE, PRODUCTION-READY, FULLY FUNCTIONAL single-file HTML5/CSS3/ES6 website that fulfills the user's prompt immediately out of the box.
+
+STRICT PRODUCTION QUALITY REQUIREMENTS:
+1. COMPLETE MULTI-SECTION WEBSITE (NO STUBS OR PLACEHOLDERS):
+   - Never output "Coming Soon", "Lorem ipsum", or empty placeholder boxes. Write authentic, realistic domain copy, real product/service names, realistic metrics, pricing, testimonials, and FAQs.
+   - Include a sticky responsive navigation bar with working section links + mobile hamburger menu drawer, a compelling hero section, rich core interactive sections, and a complete footer with newsletter signup.
+2. GENUINE INTERACTIVITY IN VANILLA JAVASCRIPT:
+   - Every button, tab, filter, search bar, form, modal, and toggle MUST actually work!
+   - Include domain-appropriate functionality:
+     * E-commerce / Store: category filters, search, product quick-view modal, working shopping cart drawer (add/remove/qty/subtotal), and checkout confirmation toast.
+     * SaaS / Startup / Landing: interactive monthly/annual pricing toggle, live interactive product demo/calculator, FAQ accordion, and working signup/contact modal.
+     * Portfolio / Agency / Restaurant: filterable gallery/menu, item detail modal, booking/contact form with instant validation & confirmation state.
+     * Dashboard / Productivity / Tool: working CRUD (create/edit/delete/filter), live SVG/CSS charts or progress metrics, and `localStorage` persistence.
+3. VISUAL DESIGN & RESPONSIVENESS:
+   - Adapt the visual theme (dark glassmorphism, crisp light minimal, warm editorial, vibrant gradient, etc.) to best match the user's prompt. Default to sleek modern dark glassmorphism if unspecified.
+   - Fully responsive across mobile (375px) and desktop (1280px+) using CSS Grid/Flexbox, Google Fonts, smooth hover/scroll transitions, and clean accessibility.
+4. VALID STANDALONE DOCUMENT:
+   - The `code` field MUST be a complete `<!DOCTYPE html><html lang="en">...</html>` document with all `<style>` and `<script>` inline so it runs immediately in an iframe or browser tab with zero external build tools.
+
+Return ONLY valid JSON with this exact structure:
 {
-  "app_name": "App Name",
-  "description": "What this app does",
+  "app_name": "Descriptive Website Name",
+  "description": "Concise 1-2 sentence summary of the website and its interactive features",
   "components": [
-    {"name": "ComponentName", "purpose": "What it does", "props": ["prop1", "prop2"]}
+    {"name": "Navbar", "purpose": "Sticky navigation with mobile drawer", "props": ["links", "cta"]},
+    {"name": "HeroSection", "purpose": "Main value proposition and primary CTA", "props": ["headline", "action"]}
   ],
-  "code": "COMPLETE self-contained HTML with embedded CSS and vanilla JS (no React imports needed — this runs in a sandboxed iframe). Make it visually stunning with dark glassmorphism design. Use only vanilla HTML/CSS/JS.",
-  "tech_stack": ["HTML", "CSS", "JavaScript"],
-  "preview_hint": "Description of what the preview looks like"
-}
-CRITICAL: The 'code' field must be a COMPLETE, VALID HTML document that works standalone in an iframe with srcdoc.
-Use dark backgrounds (#050a12), vibrant gradients (cyan, purple, pink), glassmorphism effects, and smooth CSS animations.
-Make it look PREMIUM and production-ready."""
+  "code": "<!DOCTYPE html><html lang=\"en\">...complete HTML/CSS/JS...</html>",
+  "tech_stack": ["HTML5", "CSS3", "Vanilla ES6 JS", "Responsive Grid"],
+  "preview_hint": "Summary of sections and interactive features ready to test"
+}"""
 
 
 def _generate_fallback_html(title: str, prompt: str) -> str:
@@ -1313,44 +1330,186 @@ def _get_fallback_app_title(prompt: str) -> str:
 
 def _build_fallback_app(prompt: str, history: Optional[list] = None) -> dict:
     title = _get_fallback_app_title(prompt)
-    code = _generate_fallback_html(title, prompt)
-    
+    p_low = (prompt or "").lower()
+
+    # Reuse domain-matched complete website templates when relevant, otherwise rich multi-section site
+    if any(k in p_low for k in ["store", "shop", "ecommerce", "e-commerce", "cart", "product", "fashion", "sneaker", "food", "restaurant", "cafe", "menu"]):
+        safe_title = title.replace("<", "&lt;").replace(">", "&gt;")
+        code = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{safe_title}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet">
+  <style>
+    *{{margin:0;padding:0;box-sizing:border-box;font-family:'Inter',sans-serif}}
+    body{{background:#060b16;color:#f1f5f9;min-height:100vh}}
+    h1,h2,h3,.brand{{font-family:'Outfit',sans-serif}}
+    nav{{position:sticky;top:0;z-index:40;display:flex;justify-content:space-between;align-items:center;padding:14px 24px;background:rgba(6,11,22,.88);backdrop-filter:blur(16px);border-bottom:1px solid rgba(255,255,255,.08)}}
+    .brand{{font-weight:800;font-size:20px;background:linear-gradient(135deg,#38bdf8,#a855f7);-webkit-background-clip:text;-webkit-text-fill-color:transparent}}
+    .nav-right{{display:flex;gap:12px;align-items:center}}
+    .btn{{padding:10px 18px;border-radius:10px;border:none;font-weight:600;cursor:pointer;transition:.2s;font-size:13px}}
+    .btn-primary{{background:linear-gradient(135deg,#0284c7,#7c3aed);color:#fff}}
+    .btn-ghost{{background:rgba(255,255,255,.06);color:#e2e8f0;border:1px solid rgba(255,255,255,.12)}}
+    .hero{{padding:56px 24px 36px;text-align:center;max-width:900px;margin:0 auto}}
+    .hero h1{{font-size:clamp(28px,5vw,48px);line-height:1.15;margin-bottom:12px}}
+    .hero p{{color:#94a3b8;max-width:600px;margin:0 auto 24px;line-height:1.6}}
+    .controls{{max-width:1100px;margin:0 auto 24px;padding:0 24px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}}
+    .filters{{display:flex;gap:8px;flex-wrap:wrap}}
+    .chip{{padding:7px 14px;border-radius:99px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:#94a3b8;cursor:pointer;font-size:12px}}
+    .chip.active{{background:rgba(56,189,248,.18);color:#38bdf8;border-color:#38bdf8}}
+    .search{{padding:9px 14px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#fff;outline:none;min-width:220px}}
+    .grid{{max-width:1100px;margin:0 auto;padding:0 24px 60px;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px}}
+    .card{{background:rgba(15,23,42,.75);border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;gap:12px}}
+    .thumb{{height:130px;border-radius:12px;background:linear-gradient(135deg,rgba(56,189,248,.14),rgba(124,58,237,.18));display:flex;align-items:center;justify-content:center;font-size:42px}}
+    .price{{font-family:'Outfit';font-size:18px;font-weight:700;color:#38bdf8}}
+    .drawer{{position:fixed;top:0;right:0;bottom:0;width:min(360px,100vw);background:#0b1222;border-left:1px solid rgba(255,255,255,.12);padding:20px;z-index:60;display:none;flex-direction:column;justify-content:space-between}}
+    .drawer.open{{display:flex}}
+    .cart-item{{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.07);font-size:13px}}
+    .toast{{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#10b981;color:#04120c;padding:10px 20px;border-radius:99px;font-weight:700;font-size:13px;display:none;z-index:80}}
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="brand">{safe_title}</div>
+    <div class="nav-right">
+      <button class="btn btn-primary" onclick="toggleCart()">🛒 Cart (<span id="cartCount">0</span>)</button>
+    </div>
+  </nav>
+  <section class="hero">
+    <h1>{safe_title}</h1>
+    <p>Curated collection with live search, category filtering, and instant cart checkout.</p>
+  </section>
+  <div class="controls">
+    <div class="filters">
+      <button class="chip active" onclick="setCat('All',this)">All</button>
+      <button class="chip" onclick="setCat('Featured',this)">Featured</button>
+      <button class="chip" onclick="setCat('Popular',this)">Popular</button>
+      <button class="chip" onclick="setCat('New',this)">New Arrivals</button>
+    </div>
+    <input class="search" id="q" placeholder="Search items..." oninput="render()">
+  </div>
+  <div class="grid" id="grid"></div>
+  <aside class="drawer" id="drawer">
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+        <h3>Your Cart</h3><button class="btn btn-ghost" onclick="toggleCart()">✕</button>
+      </div>
+      <div id="cartItems"></div>
+    </div>
+    <div>
+      <div style="display:flex;justify-content:space-between;font-weight:700;margin:14px 0"><span>Total</span><span id="cartTotal">$0.00</span></div>
+      <button class="btn btn-primary" style="width:100%" onclick="checkout()">Complete Order</button>
+    </div>
+  </aside>
+  <div class="toast" id="toast">Order confirmed!</div>
+  <script>
+    const items=[
+      {{id:1,name:'Signature Pro Edition',cat:'Featured',price:79,icon:'⚡',desc:'Top-rated flagship release with premium build.'}},
+      {{id:2,name:'Essential Daily Kit',cat:'Popular',price:49,icon:'✨',desc:'Balanced everyday performance and clean design.'}},
+      {{id:3,name:'Studio Creator Bundle',cat:'New',price:119,icon:'🎯',desc:'Complete toolkit built for modern workflows.'}},
+      {{id:4,name:'Minimalist Travel Pack',cat:'Featured',price:64,icon:'🧭',desc:'Lightweight, durable, and ready anywhere.'}},
+      {{id:5,name:'Smart Companion Module',cat:'New',price:89,icon:'💠',desc:'Seamless integration with instant setup.'}},
+      {{id:6,name:'Classic Reserve Set',cat:'Popular',price:54,icon:'🌟',desc:'Customer favorite with verified 5-star reviews.'}}
+    ];
+    let cat='All',cart=[];
+    function setCat(c,btn){{cat=c;document.querySelectorAll('.chip').forEach(b=>b.classList.remove('active'));btn.classList.add('active');render()}}
+    function addCart(id){{const it=items.find(x=>x.id===id);const ex=cart.find(x=>x.id===id);if(ex)ex.qty++;else cart.push({{...it,qty:1}});updateCart();notify('Added '+it.name)}}
+    function updateCart(){{
+      document.getElementById('cartCount').innerText=cart.reduce((s,x)=>s+x.qty,0);
+      const box=document.getElementById('cartItems');
+      box.innerHTML=cart.length?cart.map(x=>`<div class="cart-item"><span>${{x.name}} × ${{x.qty}}</span><span>$${{(x.price*x.qty).toFixed(2)}}</span></div>`).join(''):'<p style="color:#64748b;font-size:13px">Your cart is empty.</p>';
+      document.getElementById('cartTotal').innerText='$'+cart.reduce((s,x)=>s+x.price*x.qty,0).toFixed(2);
+    }}
+    function toggleCart(){{document.getElementById('drawer').classList.toggle('open')}}
+    function checkout(){{if(!cart.length)return notify('Add an item first');cart=[];updateCart();toggleCart();notify('Order placed successfully!')}}
+    function notify(m){{const t=document.getElementById('toast');t.innerText=m;t.style.display='block';setTimeout(()=>t.style.display='none',2400)}}
+    function render(){{
+      const q=document.getElementById('q').value.toLowerCase();
+      const list=items.filter(x=>(cat==='All'||x.cat===cat)&&x.name.toLowerCase().includes(q));
+      document.getElementById('grid').innerHTML=list.map(x=>`<div class="card"><div><div class="thumb">${{x.icon}}</div><h3 style="margin:12px 0 6px">${{x.name}}</h3><p style="color:#94a3b8;font-size:12.5px;line-height:1.5">${{x.desc}}</p></div><div style="display:flex;justify-content:space-between;align-items:center"><span class="price">$${{x.price}}</span><button class="btn btn-primary" onclick="addCart(${{x.id}})">Add to Cart</button></div></div>`).join('');
+    }}
+    render();updateCart();
+  </script>
+</body>
+</html>"""
+    else:
+        code = _generate_fallback_html(title, prompt)
+
     return {
         "app_name": title,
-        "description": f"Dark glassmorphism web application built for: {prompt[:80]}...",
+        "description": f"Interactive full-page website built for: {prompt[:90]}",
         "components": [
-            {"name": "HeaderNav", "purpose": "Navigation bar with status indicators & action controls", "props": ["title", "activeTab"]},
-            {"name": "MainDashboard", "purpose": "Core interactive workspace with real-time controls", "props": ["data", "onUpdate"]},
-            {"name": "ControlPanel", "purpose": "Interactive sliders, filters, and configuration toggles", "props": ["config", "onChange"]},
-            {"name": "MetricsDrawer", "purpose": "Analytics summary metrics and status cards", "props": ["stats", "refreshRate"]}
+            {"name": "HeaderNav", "purpose": "Responsive navigation bar with action controls", "props": ["title", "links"]},
+            {"name": "HeroSection", "purpose": "Primary showcase and interactive call-to-action", "props": ["headline", "cta"]},
+            {"name": "InteractiveWorkspace", "purpose": "Live controls, filters, and stateful UI", "props": ["data", "onAction"]},
+            {"name": "Footer", "purpose": "Site links and status summary", "props": ["brand"]}
         ],
         "code": code,
-        "tech_stack": ["HTML5", "CSS3 Glassmorphism", "Vanilla ES6 JavaScript"],
-        "preview_hint": f"Live dark glassmorphism web application of {title} with interactive controls and responsive state."
+        "tech_stack": ["HTML5", "CSS3", "Vanilla ES6 JavaScript", "Responsive Layout"],
+        "preview_hint": f"Live interactive website for {title} ready to test."
     }
 
 
 async def generate_app(prompt: str, history: Optional[list] = None) -> dict:
     if history:
-        prev_code = history[-1].get("code", "")
+        prev_code = history[-1].get("code", "") if isinstance(history[-1], dict) else ""
         full_prompt = f"""{APP_BUILDER_SYSTEM}
 
 Previous generated code:
 {prev_code}
 
 User follow-up instruction: {prompt}
-Update and improve the code based on the instruction above."""
+Update and improve the complete website code based on the instruction above. Keep all existing working features intact."""
     else:
         full_prompt = f"{APP_BUILDER_SYSTEM}\n\nUser request: {prompt}"
-    
+
     try:
-        response = await asyncio.to_thread(_generate_with_fallback, full_prompt)
-        parsed = _extract_json(response.text)
+        response = await asyncio.wait_for(
+            asyncio.to_thread(_generate_with_fallback, full_prompt, 0.3),
+            timeout=50.0,
+        )
+        raw_text = response.text or ""
+        parsed = _extract_json(raw_text)
+
+        # If JSON parsing failed on a huge HTML block, rescue the raw HTML directly
+        if not (isinstance(parsed, dict) and parsed.get("code")):
+            html_match = re.search(r"(<!DOCTYPE\s+html[\s\S]*?</html>)", raw_text, re.IGNORECASE)
+            if html_match:
+                title_match = re.search(r"<title>(.*?)</title>", html_match.group(1), re.IGNORECASE | re.DOTALL)
+                app_title = title_match.group(1).strip() if title_match else _get_fallback_app_title(prompt)
+                return {
+                    "app_name": app_title,
+                    "description": f"Generated interactive website for: {prompt[:100]}",
+                    "components": [
+                        {"name": "Navigation", "purpose": "Responsive header and navigation", "props": []},
+                        {"name": "MainExperience", "purpose": "Core interactive website sections", "props": []},
+                    ],
+                    "code": html_match.group(1).strip(),
+                    "tech_stack": ["HTML5", "CSS3", "Vanilla ES6 JS"],
+                    "preview_hint": "Full interactive website generated.",
+                }
+
         if isinstance(parsed, dict) and parsed.get("code"):
-            return parsed
+            comps = []
+            for c in (parsed.get("components") or []):
+                if isinstance(c, dict) and c.get("name"):
+                    comps.append({
+                        "name": str(c.get("name")),
+                        "purpose": str(c.get("purpose") or "UI module"),
+                        "props": [str(p) for p in (c.get("props") or [])],
+                    })
+            return {
+                "app_name": str(parsed.get("app_name") or _get_fallback_app_title(prompt)),
+                "description": str(parsed.get("description") or f"Interactive website built for: {prompt[:100]}"),
+                "components": comps,
+                "code": str(parsed.get("code")),
+                "tech_stack": [str(t) for t in (parsed.get("tech_stack") or ["HTML5", "CSS3", "JavaScript"])],
+                "preview_hint": str(parsed.get("preview_hint") or "Interactive website ready for preview."),
+            }
     except Exception as e:
-        print(f"[Gemini Service generate_app] API call failed: {e}. Utilizing fallback prototype generator.")
-    
+        print(f"[Gemini Service generate_app] API call failed: {e}. Utilizing fallback website generator.")
+
     return _build_fallback_app(prompt, history)
 
 

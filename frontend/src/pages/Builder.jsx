@@ -5,11 +5,11 @@ import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { generateApp, fetchBuilderSuggestions, buildAppFromGithub, askGithubRepo } from '../services/api'
 
 const EXAMPLES = [
-  'Create a premium landing page for an AI startup',
-  'Build a dark glassmorphism dashboard with charts',
-  'Design a beautiful pricing page with 3 tiers',
-  'Create a futuristic hero section with animations',
-  'Build a contact form with glassmorphism style',
+  'Build a complete SaaS AI startup website with interactive pricing toggle, live demo, FAQ accordion, and signup modal',
+  'Create a full e-commerce sneaker store with category filters, search, product quick-view, and working shopping cart drawer',
+  'Design a modern restaurant website with filterable menu, cart/order summary, and table reservation form',
+  'Build a personal developer portfolio website with filterable project showcase, skills section, and working contact modal',
+  'Create a full fitness & habit tracker web app with daily checklist, streak progress, and localStorage persistence',
 ]
 
 const GITHUB_EXAMPLES = [
@@ -58,6 +58,7 @@ export default function Builder() {
   const [githubResult, setGithubResult] = useState(null)
   const [error, setError] = useState(null)
   const [activeTab, setActiveTab] = useState('preview') // 'preview' | 'code' | 'chat'
+  const [previewViewport, setPreviewViewport] = useState('desktop') // 'desktop' | 'mobile'
   const [history, setHistory] = useState([])
   const [buildStage, setBuildStage] = useState(1) // 1..6
 
@@ -361,6 +362,22 @@ export default function Builder() {
                       </div>
                       <span className="text-xs text-white/40 font-mono ml-2">preview.html</span>
                       <span className="tag tag-green text-xs ml-auto">Live Sandbox</span>
+                      <div className="hidden sm:flex items-center gap-1 bg-white/5 p-0.5 rounded-lg border border-white/10">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewViewport('desktop')}
+                          className={`px-2 py-1 rounded text-[11px] font-outfit transition-all ${previewViewport === 'desktop' ? 'bg-cyan-500/20 text-cyan-300 font-semibold' : 'text-white/50 hover:text-white'}`}
+                        >
+                          🖥️ Desktop
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewViewport('mobile')}
+                          className={`px-2 py-1 rounded text-[11px] font-outfit transition-all ${previewViewport === 'mobile' ? 'bg-cyan-500/20 text-cyan-300 font-semibold' : 'text-white/50 hover:text-white'}`}
+                        >
+                          📱 Mobile
+                        </button>
+                      </div>
                       <button
                         onClick={() => openFullscreenPreview(result.code)}
                         className="btn-ghost text-xs py-1 px-2.5 flex items-center gap-1 text-cyan-300"
@@ -370,13 +387,24 @@ export default function Builder() {
                         <span className="hidden sm:inline">Fullscreen</span>
                       </button>
                     </div>
-                    <iframe
-                      srcDoc={result.code}
-                      title="Generated App Preview"
-                      sandbox="allow-scripts allow-modals allow-forms allow-same-origin allow-popups"
-                      className="w-full"
-                      style={{ height: 'min(560px, 70vh)', minHeight: 380, border: 'none', background: '#050a12' }}
-                    />
+                    <div className="w-full bg-[#03060c] flex justify-center">
+                      <iframe
+                        srcDoc={result.code}
+                        title="Generated App Preview"
+                        sandbox="allow-scripts allow-modals allow-forms allow-same-origin allow-popups"
+                        className="transition-all duration-300"
+                        style={{
+                          width: previewViewport === 'mobile' ? '390px' : '100%',
+                          maxWidth: '100%',
+                          height: 'min(680px, 76vh)',
+                          minHeight: 420,
+                          border: previewViewport === 'mobile' ? '1px solid rgba(255,255,255,0.14)' : 'none',
+                          borderRadius: previewViewport === 'mobile' ? '14px' : '0',
+                          margin: previewViewport === 'mobile' ? '12px 0' : '0',
+                          background: '#050a12',
+                        }}
+                      />
+                    </div>
                   </div>
                 )}
 

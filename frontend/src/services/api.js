@@ -67,30 +67,40 @@ export const generateApp = async (prompt, history = null) => {
     form.append('prompt', prompt)
     if (history) form.append('history', JSON.stringify(history))
     const { data } = await api.post('/generate-app', form)
+    if (!data || !data.code) {
+      throw new Error('Invalid response from /generate-app')
+    }
     return data
   } catch (err) {
     console.warn('[App Builder API Warning] Fallback triggered:', err)
     return {
-      title: 'Generated Web Application',
-      description: `Interactive prototype created for: "${prompt}"`,
+      app_name: 'Generated Web Application',
+      description: `Interactive website created for: "${prompt}" (offline fallback — ensure backend is running for full AI generation).`,
+      components: [
+        { name: 'Navbar', purpose: 'Responsive navigation header', props: [] },
+        { name: 'MainExperience', purpose: 'Interactive website workspace', props: [] },
+      ],
+      tech_stack: ['HTML5', 'CSS3', 'Vanilla JS'],
+      preview_hint: 'Fallback interactive preview',
       code: `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MINDX App Prototype</title>
+  <title>MINDX Web App</title>
   <style>
     body { font-family: 'Segoe UI', sans-serif; background: #050a12; color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px; }
-    .card { background: rgba(255,255,255,0.05); border: 1px solid rgba(0,212,255,0.3); border-radius: 16px; padding: 30px; max-width: 500px; text-align: center; box-shadow: 0 10px 30px rgba(0,212,255,0.15); }
+    .card { background: rgba(255,255,255,0.05); border: 1px solid rgba(0,212,255,0.3); border-radius: 16px; padding: 30px; max-width: 520px; text-align: center; box-shadow: 0 10px 30px rgba(0,212,255,0.15); }
     h1 { background: linear-gradient(135deg, #00d4ff, #7c3aed); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 10px; }
     button { background: linear-gradient(135deg, #00d4ff, #7c3aed); border: none; color: white; padding: 12px 24px; font-weight: bold; border-radius: 10px; cursor: pointer; margin-top: 15px; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>✦ Interactive Prototype</h1>
-    <p>Generated based on prompt: <strong>${prompt}</strong></p>
-    <button onclick="alert('App interactive state verified!')">Interact with Prototype</button>
+    <h1>✦ Interactive Website</h1>
+    <p>Prompt: <strong>${prompt}</strong></p>
+    <p style="color:#94a3b8;font-size:13px;margin-top:8px;">Backend API unreachable — start FastAPI with GEMINI_API_KEY for full AI website generation.</p>
+    <button onclick="this.innerText='✓ Interactive Ready'">Test Interaction</button>
   </div>
 </body>
 </html>`
