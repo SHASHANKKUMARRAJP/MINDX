@@ -177,7 +177,14 @@ def _generate_raw_with_fallback(contents, temperature: float = 0.35, max_output_
             print(f"[Gemini Service Raw] Success with '{model_name}'")
             return res
         except Exception as err:
-            last_error = err
+            try:
+                model = genai.GenerativeModel(model_name)
+                res = model.generate_content(contents)
+                print(f"[Gemini Service Raw Fallback Config] Success with '{model_name}'")
+                return res
+            except Exception as err2:
+                print(f"[Gemini Service Raw] Model '{model_name}' failed: {err2}")
+                last_error = err2
     raise RuntimeError(f"API call failed (check GEMINI_API_KEY validity). Last error: {last_error}")
 
 
@@ -1326,47 +1333,55 @@ def _generate_fallback_html(title: str, prompt: str) -> str:
 
 
 def _get_fallback_app_title(prompt: str) -> str:
-    """Helper to determine app title from prompt keywords."""
-    prompt_lower = (prompt or "").lower()
-    if "called " in prompt:
-        words = prompt.split("called ")[1].split()[:3]
+    """Helper to determine clean app title from prompt keywords."""
+    clean_prompt = re.split(r"\n\s*ARCHITECTURE DIRECTIVE:", prompt or "", flags=re.IGNORECASE)[0].strip()
+    prompt_lower = clean_prompt.lower()
+    if "called " in prompt_lower:
+        idx = prompt_lower.index("called ") + 7
+        words = clean_prompt[idx:].split()[:3]
         return " ".join(words).rstrip(".,\"'")
 
     keyword_titles = {
+        "fitness": "PulseTrack Fitness & Habits",
+        "habit": "PulseTrack Habit Studio",
+        "workout": "PulseTrack Workout Hub",
+        "saas": "NovaFlow AI Platform",
+        "startup": "NovaFlow AI Startup",
+        "pricing": "NovaFlow Pricing Suite",
+        "portfolio": "StudioCraft Portfolio",
+        "restaurant": "Saffron Table Bistro",
+        "cafe": "Roast & Craft Cafe",
+        "hospital": "MedCore Care Portal",
         "neural vision": "Neural Vision Studio",
         "crypto": "Apex Crypto Portfolio",
-        "portfolio": "Apex Crypto Portfolio",
         "quiz": "MindMap Quiz Academy",
         "flashcard": "MindMap Quiz Academy",
         "health": "VitalPulse Telehealth",
         "telehealth": "VitalPulse Telehealth",
-        "vital": "VitalPulse Telehealth",
         "kanban": "FocusFlow Workspace",
-        "focus": "FocusFlow Workspace",
-        "pricing": "SaaS Launchpad Pricing",
-        "saas": "SaaS Launchpad Pricing",
         "store": "Aura Cyberware Store",
         "shop": "Aura Cyberware Store",
-        "cyberware": "Aura Cyberware Store",
+        "sneaker": "StrideLab Sneaker Store",
         "api": "APINexus Tester Studio",
-        "tester": "APINexus Tester Studio",
     }
 
     for key, val in keyword_titles.items():
         if key in prompt_lower:
             return val
 
-    words = [w.capitalize() for w in re.findall(r'\b[A-Za-z]{3,}\b', prompt)[:3]]
-    return " ".join(words) if words else "Gemini Nexus Web App"
+    stop = {"create", "build", "design", "make", "full", "complete", "modern", "with", "and", "the", "for", "web", "app", "website", "page"}
+    words = [w.capitalize() for w in re.findall(r'\b[A-Za-z]{3,}\b', clean_prompt) if w.lower() not in stop][:3]
+    return " ".join(words) if words else "MINDX Web Studio"
 
 
 def _build_fallback_app(prompt: str, history: Optional[list] = None) -> dict:
-    title = _get_fallback_app_title(prompt)
-    p_low = (prompt or "").lower()
+    clean_prompt = re.split(r"\n\s*ARCHITECTURE DIRECTIVE:", prompt or "", flags=re.IGNORECASE)[0].strip()
+    title = _get_fallback_app_title(clean_prompt)
+    safe_title = title.replace("<", "&lt;").replace(">", "&gt;")
+    safe_desc = (clean_prompt[:110] or title).replace("<", "&lt;").replace(">", "&gt;")
+    p_low = clean_prompt.lower()
 
-    # Reuse domain-matched complete website templates when relevant, otherwise rich multi-section site
     if any(k in p_low for k in ["store", "shop", "ecommerce", "e-commerce", "cart", "product", "fashion", "sneaker", "food", "restaurant", "cafe", "menu"]):
-        safe_title = title.replace("<", "&lt;").replace(">", "&gt;")
         code = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1377,15 +1392,14 @@ def _build_fallback_app(prompt: str, history: Optional[list] = None) -> dict:
     *{{margin:0;padding:0;box-sizing:border-box;font-family:'Inter',sans-serif}}
     body{{background:#060b16;color:#f1f5f9;min-height:100vh}}
     h1,h2,h3,.brand{{font-family:'Outfit',sans-serif}}
-    nav{{position:sticky;top:0;z-index:40;display:flex;justify-content:space-between;align-items:center;padding:14px 24px;background:rgba(6,11,22,.88);backdrop-filter:blur(16px);border-bottom:1px solid rgba(255,255,255,.08)}}
+    nav{{position:sticky;top:0;z-index:40;display:flex;justify-content:space-between;align-items:center;padding:14px 24px;background:rgba(6,11,22,.9);backdrop-filter:blur(16px);border-bottom:1px solid rgba(255,255,255,.08)}}
     .brand{{font-weight:800;font-size:20px;background:linear-gradient(135deg,#38bdf8,#a855f7);-webkit-background-clip:text;-webkit-text-fill-color:transparent}}
-    .nav-right{{display:flex;gap:12px;align-items:center}}
     .btn{{padding:10px 18px;border-radius:10px;border:none;font-weight:600;cursor:pointer;transition:.2s;font-size:13px}}
     .btn-primary{{background:linear-gradient(135deg,#0284c7,#7c3aed);color:#fff}}
     .btn-ghost{{background:rgba(255,255,255,.06);color:#e2e8f0;border:1px solid rgba(255,255,255,.12)}}
-    .hero{{padding:56px 24px 36px;text-align:center;max-width:900px;margin:0 auto}}
-    .hero h1{{font-size:clamp(28px,5vw,48px);line-height:1.15;margin-bottom:12px}}
-    .hero p{{color:#94a3b8;max-width:600px;margin:0 auto 24px;line-height:1.6}}
+    .hero{{padding:52px 24px 32px;text-align:center;max-width:900px;margin:0 auto}}
+    .hero h1{{font-size:clamp(28px,5vw,46px);line-height:1.15;margin-bottom:10px}}
+    .hero p{{color:#94a3b8;max-width:600px;margin:0 auto 20px;line-height:1.6}}
     .controls{{max-width:1100px;margin:0 auto 24px;padding:0 24px;display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}}
     .filters{{display:flex;gap:8px;flex-wrap:wrap}}
     .chip{{padding:7px 14px;border-radius:99px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:#94a3b8;cursor:pointer;font-size:12px}}
@@ -1402,37 +1416,16 @@ def _build_fallback_app(prompt: str, history: Optional[list] = None) -> dict:
   </style>
 </head>
 <body>
-  <nav>
-    <div class="brand">{safe_title}</div>
-    <div class="nav-right">
-      <button class="btn btn-primary" onclick="toggleCart()">🛒 Cart (<span id="cartCount">0</span>)</button>
-    </div>
-  </nav>
-  <section class="hero">
-    <h1>{safe_title}</h1>
-    <p>Curated collection with live search, category filtering, and instant cart checkout.</p>
-  </section>
+  <nav><div class="brand">{safe_title}</div><button class="btn btn-primary" onclick="toggleCart()">🛒 Cart (<span id="cartCount">0</span>)</button></nav>
+  <section class="hero"><h1>{safe_title}</h1><p>Curated catalog with live search, category filtering, and instant cart checkout.</p></section>
   <div class="controls">
-    <div class="filters">
-      <button class="chip active" onclick="setCat('All',this)">All</button>
-      <button class="chip" onclick="setCat('Featured',this)">Featured</button>
-      <button class="chip" onclick="setCat('Popular',this)">Popular</button>
-      <button class="chip" onclick="setCat('New',this)">New Arrivals</button>
-    </div>
+    <div class="filters"><button class="chip active" onclick="setCat('All',this)">All</button><button class="chip" onclick="setCat('Featured',this)">Featured</button><button class="chip" onclick="setCat('Popular',this)">Popular</button><button class="chip" onclick="setCat('New',this)">New Arrivals</button></div>
     <input class="search" id="q" placeholder="Search items..." oninput="render()">
   </div>
   <div class="grid" id="grid"></div>
   <aside class="drawer" id="drawer">
-    <div>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-        <h3>Your Cart</h3><button class="btn btn-ghost" onclick="toggleCart()">✕</button>
-      </div>
-      <div id="cartItems"></div>
-    </div>
-    <div>
-      <div style="display:flex;justify-content:space-between;font-weight:700;margin:14px 0"><span>Total</span><span id="cartTotal">$0.00</span></div>
-      <button class="btn btn-primary" style="width:100%" onclick="checkout()">Complete Order</button>
-    </div>
+    <div><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px"><h3>Your Cart</h3><button class="btn btn-ghost" onclick="toggleCart()">✕</button></div><div id="cartItems"></div></div>
+    <div><div style="display:flex;justify-content:space-between;font-weight:700;margin:14px 0"><span>Total</span><span id="cartTotal">$0.00</span></div><button class="btn btn-primary" style="width:100%" onclick="checkout()">Complete Order</button></div>
   </aside>
   <div class="toast" id="toast">Order confirmed!</div>
   <script>
@@ -1447,35 +1440,198 @@ def _build_fallback_app(prompt: str, history: Optional[list] = None) -> dict:
     let cat='All',cart=[];
     function setCat(c,btn){{cat=c;document.querySelectorAll('.chip').forEach(b=>b.classList.remove('active'));btn.classList.add('active');render()}}
     function addCart(id){{const it=items.find(x=>x.id===id);const ex=cart.find(x=>x.id===id);if(ex)ex.qty++;else cart.push({{...it,qty:1}});updateCart();notify('Added '+it.name)}}
-    function updateCart(){{
-      document.getElementById('cartCount').innerText=cart.reduce((s,x)=>s+x.qty,0);
-      const box=document.getElementById('cartItems');
-      box.innerHTML=cart.length?cart.map(x=>`<div class="cart-item"><span>${{x.name}} × ${{x.qty}}</span><span>$${{(x.price*x.qty).toFixed(2)}}</span></div>`).join(''):'<p style="color:#64748b;font-size:13px">Your cart is empty.</p>';
-      document.getElementById('cartTotal').innerText='$'+cart.reduce((s,x)=>s+x.price*x.qty,0).toFixed(2);
-    }}
+    function updateCart(){{document.getElementById('cartCount').innerText=cart.reduce((s,x)=>s+x.qty,0);const box=document.getElementById('cartItems');box.innerHTML=cart.length?cart.map(x=>`<div class="cart-item"><span>${{x.name}} × ${{x.qty}}</span><span>$${{(x.price*x.qty).toFixed(2)}}</span></div>`).join(''):'<p style="color:#64748b;font-size:13px">Your cart is empty.</p>';document.getElementById('cartTotal').innerText='$'+cart.reduce((s,x)=>s+x.price*x.qty,0).toFixed(2);}}
     function toggleCart(){{document.getElementById('drawer').classList.toggle('open')}}
     function checkout(){{if(!cart.length)return notify('Add an item first');cart=[];updateCart();toggleCart();notify('Order placed successfully!')}}
     function notify(m){{const t=document.getElementById('toast');t.innerText=m;t.style.display='block';setTimeout(()=>t.style.display='none',2400)}}
-    function render(){{
-      const q=document.getElementById('q').value.toLowerCase();
-      const list=items.filter(x=>(cat==='All'||x.cat===cat)&&x.name.toLowerCase().includes(q));
-      document.getElementById('grid').innerHTML=list.map(x=>`<div class="card"><div><div class="thumb">${{x.icon}}</div><h3 style="margin:12px 0 6px">${{x.name}}</h3><p style="color:#94a3b8;font-size:12.5px;line-height:1.5">${{x.desc}}</p></div><div style="display:flex;justify-content:space-between;align-items:center"><span class="price">$${{x.price}}</span><button class="btn btn-primary" onclick="addCart(${{x.id}})">Add to Cart</button></div></div>`).join('');
-    }}
+    function render(){{const q=document.getElementById('q').value.toLowerCase();const list=items.filter(x=>(cat==='All'||x.cat===cat)&&x.name.toLowerCase().includes(q));document.getElementById('grid').innerHTML=list.map(x=>`<div class="card"><div><div class="thumb">${{x.icon}}</div><h3 style="margin:12px 0 6px">${{x.name}}</h3><p style="color:#94a3b8;font-size:12.5px;line-height:1.5">${{x.desc}}</p></div><div style="display:flex;justify-content:space-between;align-items:center"><span class="price">$${{x.price}}</span><button class="btn btn-primary" onclick="addCart(${{x.id}})">Add to Cart</button></div></div>`).join('');}}
     render();updateCart();
   </script>
 </body>
 </html>"""
+    elif any(k in p_low for k in ["fitness", "habit", "workout", "tracker", "health", "task", "todo", "kanban", "planner"]):
+        code = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{safe_title}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet">
+  <style>
+    *{{margin:0;padding:0;box-sizing:border-box;font-family:'Inter',sans-serif}}
+    body{{background:#050a14;color:#f1f5f9;min-height:100vh}}
+    h1,h2,h3,.brand{{font-family:'Outfit',sans-serif}}
+    nav{{position:sticky;top:0;z-index:40;display:flex;justify-content:space-between;align-items:center;padding:14px 24px;background:rgba(5,10,20,.9);backdrop-filter:blur(16px);border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap;gap:10px}}
+    .brand{{font-weight:800;font-size:19px;background:linear-gradient(135deg,#34d399,#38bdf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}}
+    .tabs{{display:flex;gap:6px}}
+    .tab{{padding:7px 14px;border-radius:9px;background:transparent;border:1px solid transparent;color:#94a3b8;cursor:pointer;font-size:12.5px;font-weight:600}}
+    .tab.active{{background:rgba(56,189,248,.16);color:#38bdf8;border-color:rgba(56,189,248,.35)}}
+    .wrap{{max-width:1050px;margin:0 auto;padding:24px}}
+    .kpis{{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:22px}}
+    .kpi{{background:rgba(15,23,42,.75);border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:18px}}
+    .kpi-label{{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#94a3b8;margin-bottom:6px}}
+    .kpi-val{{font-family:'Outfit';font-size:28px;font-weight:800;color:#34d399}}
+    .panel{{background:rgba(15,23,42,.72);border:1px solid rgba(255,255,255,.08);border-radius:18px;padding:20px;margin-bottom:20px}}
+    .add-row{{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}}
+    input,select{{padding:10px 14px;border-radius:10px;background:rgba(2,6,23,.7);border:1px solid rgba(255,255,255,.12);color:#fff;outline:none;font-size:13.5px}}
+    input{{flex:1;min-width:180px}}
+    .btn{{padding:10px 18px;border-radius:10px;border:none;font-weight:700;cursor:pointer;font-size:13px;background:linear-gradient(135deg,#10b981,#0284c7);color:#fff}}
+    .item{{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);margin-bottom:8px}}
+    .item.done{{border-color:rgba(16,185,129,.35);background:rgba(16,185,129,.08)}}
+    .item.done .title{{text-decoration:line-through;color:#64748b}}
+    .chk{{width:24px;height:24px;border-radius:7px;border:2px solid #475569;display:flex;align-items:center;justify-content:center;cursor:pointer;font-weight:800;flex-shrink:0}}
+    .item.done .chk{{background:#10b981;border-color:#10b981;color:#04120c}}
+    .badge{{font-size:11px;padding:3px 9px;border-radius:99px;background:rgba(56,189,248,.14);color:#38bdf8;font-weight:600}}
+    .del{{background:none;border:none;color:#f87171;cursor:pointer;font-size:15px;padding:4px 8px}}
+    .bars{{display:flex;align-items:flex-end;gap:12px;height:150px;padding-top:16px}}
+    .bar-col{{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}}
+    .bar{{width:100%;max-width:42px;border-radius:8px 8px 0 0;background:linear-gradient(180deg,#34d399,#0284c7);transition:height .4s}}
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="brand">⚡ {safe_title}</div>
+    <div class="tabs">
+      <button class="tab active" onclick="switchView('daily',this)">Daily Tracker</button>
+      <button class="tab" onclick="switchView('analytics',this)">Weekly Analytics</button>
+    </div>
+  </nav>
+  <div class="wrap">
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-label">Completed Today</div><div class="kpi-val" id="kDone">0/0</div></div>
+      <div class="kpi"><div class="kpi-label">Completion Rate</div><div class="kpi-val" style="color:#38bdf8" id="kRate">0%</div></div>
+      <div class="kpi"><div class="kpi-label">Best Active Streak</div><div class="kpi-val" style="color:#a78bfa" id="kStreak">0 days</div></div>
+    </div>
+    <div id="view-daily" class="panel">
+      <h2 style="margin-bottom:14px">Today's Checklist &amp; Habits</h2>
+      <div class="add-row">
+        <input id="newTitle" placeholder="Add new workout or habit (e.g. 30m Cardio)..." onkeydown="if(event.key==='Enter')addItem()">
+        <select id="newCat"><option>Cardio</option><option>Strength</option><option>Mindfulness</option><option>Nutrition</option></select>
+        <button class="btn" onclick="addItem()">+ Add Habit</button>
+      </div>
+      <div id="list"></div>
+    </div>
+    <div id="view-analytics" class="panel" style="display:none">
+      <h2 style="margin-bottom:6px">7-Day Consistency Chart</h2>
+      <p style="color:#94a3b8;font-size:13px;margin-bottom:12px">Live completion momentum across the week</p>
+      <div class="bars" id="bars"></div>
+    </div>
+  </div>
+  <script>
+    const KEY='mindx_fitness_v1';
+    const defaults=[
+      {{id:1,title:'Morning Hydration & 10m Mobility',cat:'Mindfulness',streak:12,done:true}},
+      {{id:2,title:'45m Strength Training Session',cat:'Strength',streak:7,done:false}},
+      {{id:3,title:'8,500 Steps / Outdoor Walk',cat:'Cardio',streak:15,done:true}},
+      {{id:4,title:'Hit 120g Protein Target',cat:'Nutrition',streak:5,done:false}},
+      {{id:5,title:'20m Evening Zone-2 Run',cat:'Cardio',streak:4,done:false}}
+    ];
+    let items=JSON.parse(localStorage.getItem(KEY)||'null')||defaults;
+    function save(){{localStorage.setItem(KEY,JSON.stringify(items))}}
+    function switchView(v,btn){{document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));btn.classList.add('active');document.getElementById('view-daily').style.display=v==='daily'?'block':'none';document.getElementById('view-analytics').style.display=v==='analytics'?'block':'none';if(v==='analytics')renderChart()}}
+    function toggle(id){{items=items.map(x=>x.id===id?{{...x,done:!x.done,streak:!x.done?x.streak+1:Math.max(0,x.streak-1)}}:x);save();render()}}
+    function del(id){{items=items.filter(x=>x.id!==id);save();render()}}
+    function addItem(){{const inp=document.getElementById('newTitle');if(!inp.value.trim())return;items.unshift({{id:Date.now(),title:inp.value.trim(),cat:document.getElementById('newCat').value,streak:1,done:false}});inp.value='';save();render()}}
+    function renderChart(){{const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];const rate=items.length?Math.round(items.filter(x=>x.done).length/items.length*100):0;const vals=[72,85,68,90,78,84,rate];document.getElementById('bars').innerHTML=vals.map((v,i)=>`<div class="bar-col"><span style="font-size:11px;color:#34d399;font-weight:700">${{v}}%</span><div class="bar" style="height:${{Math.max(12,v)}}%"></div><span style="font-size:11px;color:#94a3b8">${{days[i]}}</span></div>`).join('')}}
+    function render(){{
+      const done=items.filter(x=>x.done).length;
+      const rate=items.length?Math.round(done/items.length*100):0;
+      const maxS=items.reduce((m,x)=>Math.max(m,x.streak),0);
+      document.getElementById('kDone').innerText=`${{done}}/${{items.length}}`;
+      document.getElementById('kRate').innerText=`${{rate}}%`;
+      document.getElementById('kStreak').innerText=`${{maxS}} days`;
+      document.getElementById('list').innerHTML=items.map(x=>`<div class="item ${{x.done?'done':''}}"><div style="display:flex;align-items:center;gap:12px;flex:1"><div class="chk" onclick="toggle(${{x.id}})">${{x.done?'✓':''}}</div><div><div class="title" style="font-weight:600;font-size:14px">${{x.title}}</div><div style="font-size:11.5px;color:#94a3b8;margin-top:2px">🔥 ${{x.streak}} day streak</div></div></div><span class="badge">${{x.cat}}</span><button class="del" onclick="del(${{x.id}})">✕</button></div>`).join('');
+    }}
+    render();
+  </script>
+</body>
+</html>"""
     else:
-        code = _generate_fallback_html(title, prompt)
+        code = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{safe_title}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet">
+  <style>
+    *{{margin:0;padding:0;box-sizing:border-box;font-family:'Inter',sans-serif}}
+    body{{background:#060b16;color:#f1f5f9;min-height:100vh}}
+    h1,h2,h3,.brand{{font-family:'Outfit',sans-serif}}
+    nav{{position:sticky;top:0;z-index:40;display:flex;justify-content:space-between;align-items:center;padding:14px 24px;background:rgba(6,11,22,.9);backdrop-filter:blur(16px);border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap;gap:10px}}
+    .brand{{font-weight:800;font-size:19px;background:linear-gradient(135deg,#38bdf8,#a855f7);-webkit-background-clip:text;-webkit-text-fill-color:transparent}}
+    .nav-links{{display:flex;gap:8px;flex-wrap:wrap}}
+    .nav-btn{{padding:7px 14px;border-radius:9px;border:1px solid transparent;background:transparent;color:#94a3b8;font-size:12.5px;font-weight:600;cursor:pointer}}
+    .nav-btn.active{{background:rgba(56,189,248,.16);color:#38bdf8;border-color:rgba(56,189,248,.35)}}
+    .wrap{{max-width:1080px;margin:0 auto;padding:28px 20px}}
+    .hero{{background:linear-gradient(135deg,rgba(56,189,248,.12),rgba(124,58,237,.16));border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:34px 26px;margin-bottom:24px}}
+    .hero h1{{font-size:clamp(26px,4vw,40px);margin-bottom:10px}}
+    .hero p{{color:#cbd5e1;max-width:650px;line-height:1.6;margin-bottom:18px;font-size:14.5px}}
+    .btn{{padding:10px 18px;border-radius:10px;border:none;font-weight:700;cursor:pointer;font-size:13px;background:linear-gradient(135deg,#0284c7,#7c3aed);color:#fff}}
+    .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}}
+    .card{{background:rgba(15,23,42,.75);border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:20px}}
+    .tag{{display:inline-block;font-size:11px;padding:3px 9px;border-radius:99px;background:rgba(56,189,248,.14);color:#38bdf8;margin-bottom:8px;font-weight:600}}
+    input{{padding:10px 14px;border-radius:10px;background:rgba(2,6,23,.7);border:1px solid rgba(255,255,255,.12);color:#fff;outline:none;font-size:13.5px;width:100%}}
+    .toast{{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#10b981;color:#04120c;padding:10px 20px;border-radius:99px;font-weight:700;font-size:13px;display:none;z-index:80}}
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="brand">✦ {safe_title}</div>
+    <div class="nav-links">
+      <button class="nav-btn active" onclick="showTab('overview',this)">Overview</button>
+      <button class="nav-btn" onclick="showTab('workspace',this)">Interactive Workspace</button>
+      <button class="nav-btn" onclick="showTab('pricing',this)">Plans &amp; FAQ</button>
+    </div>
+  </nav>
+  <div class="wrap">
+    <section id="tab-overview">
+      <div class="hero">
+        <h1>{safe_title}</h1>
+        <p>{safe_desc}</p>
+        <button class="btn" onclick="showTab('workspace',document.querySelectorAll('.nav-btn')[1])">Open Interactive Workspace →</button>
+      </div>
+      <div class="grid">
+        <div class="card"><span class="tag">Core Module</span><h3 style="margin-bottom:6px">Smart Workflow</h3><p style="color:#94a3b8;font-size:13px;line-height:1.5">Manage items, filter records, and track live status updates in real time.</p></div>
+        <div class="card"><span class="tag">Persistence</span><h3 style="margin-bottom:6px">Instant Local Save</h3><p style="color:#94a3b8;font-size:13px;line-height:1.5">Changes are saved automatically in your browser with zero setup.</p></div>
+        <div class="card"><span class="tag">Responsive</span><h3 style="margin-bottom:6px">Mobile &amp; Desktop Ready</h3><p style="color:#94a3b8;font-size:13px;line-height:1.5">Adaptive grid layout engineered for phones, tablets, and desktops.</p></div>
+      </div>
+    </section>
+    <section id="tab-workspace" style="display:none">
+      <div class="card" style="margin-bottom:18px">
+        <h2 style="margin-bottom:12px">Manage Items</h2>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <input id="itemInp" style="flex:1;min-width:200px" placeholder="Add new entry..." onkeydown="if(event.key==='Enter')addEntry()">
+          <button class="btn" onclick="addEntry()">+ Add Entry</button>
+        </div>
+      </div>
+      <div class="grid" id="entries"></div>
+    </section>
+    <section id="tab-pricing" style="display:none">
+      <div class="grid">
+        <div class="card"><span class="tag">Starter</span><h2 style="margin:6px 0">$0 / mo</h2><p style="color:#94a3b8;font-size:13px;margin-bottom:14px">Essential workspace access and core features.</p><button class="btn" onclick="notify('Starter plan selected!')">Get Started</button></div>
+        <div class="card" style="border-color:rgba(56,189,248,.45)"><span class="tag">Pro</span><h2 style="margin:6px 0">$29 / mo</h2><p style="color:#94a3b8;font-size:13px;margin-bottom:14px">Unlimited projects, analytics, and team collaboration.</p><button class="btn" onclick="notify('Pro trial activated!')">Start Pro Trial</button></div>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script>
+    let list=[{{id:1,title:'Primary Workflow Item',status:'Active'}},{{id:2,title:'Secondary Module Setup',status:'Ready'}},{{id:3,title:'Performance Verification',status:'Active'}}];
+    function showTab(t,btn){{document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');['overview','workspace','pricing'].forEach(id=>document.getElementById('tab-'+id).style.display=id===t?'block':'none')}}
+    function addEntry(){{const inp=document.getElementById('itemInp');if(!inp.value.trim())return;list.unshift({{id:Date.now(),title:inp.value.trim(),status:'Active'}});inp.value='';render();notify('Entry added!')}}
+    function removeEntry(id){{list=list.filter(x=>x.id!==id);render()}}
+    function notify(m){{const t=document.getElementById('toast');t.innerText=m;t.style.display='block';setTimeout(()=>t.style.display='none',2200)}}
+    function render(){{document.getElementById('entries').innerHTML=list.map(x=>`<div class="card"><span class="tag">${{x.status}}</span><h3 style="margin-bottom:12px">${{x.title}}</h3><button class="nav-btn active" onclick="removeEntry(${{x.id}})">Remove</button></div>`).join('')}}
+    render();
+  </script>
+</body>
+</html>"""
 
     return {
         "app_name": title,
-        "description": f"Interactive full-page website built for: {prompt[:90]}",
+        "description": f"Interactive multi-view website built for: {clean_prompt[:90]}",
         "components": [
-            {"name": "HeaderNav", "purpose": "Responsive navigation bar with action controls", "props": ["title", "links"]},
-            {"name": "HeroSection", "purpose": "Primary showcase and interactive call-to-action", "props": ["headline", "cta"]},
-            {"name": "InteractiveWorkspace", "purpose": "Live controls, filters, and stateful UI", "props": ["data", "onAction"]},
-            {"name": "Footer", "purpose": "Site links and status summary", "props": ["brand"]}
+            {"name": "HeaderNav", "purpose": "Sticky navigation bar with view switching", "props": ["title", "tabs"]},
+            {"name": "InteractiveWorkspace", "purpose": "Stateful controls, filters, and live updates", "props": ["items", "onUpdate"]},
+            {"name": "AnalyticsPanel", "purpose": "KPI metrics and visual progress breakdown", "props": ["stats"]},
         ],
         "code": code,
         "tech_stack": ["HTML5", "CSS3", "Vanilla ES6 JavaScript", "Responsive Layout"],
@@ -1583,8 +1739,13 @@ Update and improve the complete website code based on the instruction above whil
             }
     except Exception as e:
         print(f"[Gemini Service generate_app] API call failed: {e}. Utilizing fallback website generator.")
+        fb = _build_fallback_app(prompt, history)
+        fb["preview_hint"] = f"Fallback Mode (Gemini error: {str(e)[:120]})"
+        return fb
 
-    return _build_fallback_app(prompt, history)
+    fb = _build_fallback_app(prompt, history)
+    fb["preview_hint"] = "Fallback Mode (Gemini returned empty/unrecognized HTML)"
+    return fb
 
 
 from services.builder_suggestions_data import DISCOVER_SUGGESTIONS_CACHE

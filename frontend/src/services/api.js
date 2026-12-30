@@ -80,8 +80,8 @@ export const generateApp = async (prompt, history = null) => {
         { name: 'Navbar', purpose: 'Responsive navigation header', props: [] },
         { name: 'MainExperience', purpose: 'Interactive website workspace', props: [] },
       ],
-      tech_stack: ['HTML5', 'CSS3', 'Vanilla JS'],
-      preview_hint: 'Fallback interactive preview',
+      tech_stack: ['HTML5', 'CSS3', 'Vanilla JS', 'Offline Fallback'],
+      preview_hint: `Offline Fallback (${err?.response ? `HTTP ${err.response.status}` : err?.message || 'Backend unreachable'} calling ${API_BASE_URL}/generate-app)`,
       code: `<!DOCTYPE html>
 <html lang="en">
 <head>

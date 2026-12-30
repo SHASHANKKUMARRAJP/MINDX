@@ -354,6 +354,16 @@ export default function Builder() {
                     <div>
                       <h2 className="font-outfit font-700 text-xl text-white/90 mb-1" style={{fontWeight:700}}>{result.app_name}</h2>
                       <p className="text-white/55 text-sm font-inter">{result.description}</p>
+                      {result.preview_hint && (
+                        <p className={`text-xs font-mono mt-1.5 ${
+                          result.preview_hint.toLowerCase().includes('fallback')
+                            ? 'text-amber-300'
+                            : 'text-emerald-300/80'
+                        }`}>
+                          {result.preview_hint.toLowerCase().includes('fallback') ? '⚠ ' : '✦ '}
+                          {result.preview_hint}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {result.tech_stack?.map(t => (
