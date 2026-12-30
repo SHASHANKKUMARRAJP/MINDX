@@ -40,18 +40,18 @@ const MODULE_SHOWCASE = [
   {
     id: 'verify',
     path: '/verify',
-    title: 'Content Verifier',
-    subtitle: 'Truth Engine & Fact Consistency Checker',
-    badge: 'Truth Engine',
+    title: 'Project Verify & Debug Mentor',
+    subtitle: 'EEE/ECE Hardware & Software Troubleshooting Guide',
+    badge: 'Debug Mentor',
     badgeColor: '#10b981',
     icon: '◉',
     image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1200&q=80',
-    desc: 'Cross-examine media integrity, evaluate visual & text claims against web ground truth, and calculate overall credibility confidence scores.',
+    desc: 'Upload any hardware circuit, breadboard, PCB, or software/app screenshot to pinpoint issues and get step-by-step guided solutions with live mentor chat.',
     features: [
-      'Multi-Pass Deepfake Detection',
-      'Web-Linked Fact Verification',
-      'Granular Credibility Score Gauges',
-      'Contextual Discrepancy Breakdown'
+      'EEE / ECE Hardware & Circuit Fault Diagnosis',
+      'Software / App Build, API & UI Bug Solving',
+      'Interactive Step-by-Step Fix Checklist',
+      'Live Follow-Up Mentor Chat with Re-Check Photo'
     ]
   }
 ]

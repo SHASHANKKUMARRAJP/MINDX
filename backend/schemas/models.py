@@ -107,20 +107,62 @@ class BuilderSuggestionsResponse(BaseModel):
 
 
 
-# ── Verify ───────────────────────────────────────────────────────
+# ── Verify / Project Diagnostics & Mentor ────────────────────────
 class VerifyIndicator(BaseModel):
     label: str
     status: str    # clean | warning | suspicious
     detail: str
 
 
+class ProjectIssue(BaseModel):
+    title: str
+    severity: str  # critical | warning | info
+    location: Optional[str] = None
+    explanation: str
+
+
+class GuidedStep(BaseModel):
+    step_number: int
+    title: str
+    instruction: str
+    expected_result: Optional[str] = None
+    tip: Optional[str] = None
+    warning: Optional[str] = None
+    code_or_wiring: Optional[str] = None
+
+
 class VerifyResponse(BaseModel):
-    consistency_score: float   # 0.0 – 1.0
-    context_score: float
-    indicators: List[VerifyIndicator]
+    # Legacy / Authenticity compatibility fields
+    consistency_score: float = 0.0   # 0.0 – 1.0
+    context_score: float = 0.0
+    indicators: List[VerifyIndicator] = []
     summary: str
-    verdict: str               # "No anomalies detected" | "Possible inconsistencies" | "Multiple anomalies"
+    verdict: str
     disclaimer: str
+
+    # Project Diagnostics & Guided Problem-Solving fields
+    mode: str = "project"            # project | authenticity
+    project_type: Optional[str] = None        # hardware | software | hybrid
+    domain: Optional[str] = None              # e.g. "EEE / Power Electronics", "ECE / Embedded Systems", "Web App"
+    project_title: Optional[str] = None
+    health_score: Optional[int] = None        # 0 – 100
+    detected_components: List[str] = []       # components, ICs, sensors, frameworks, libraries
+    root_cause: Optional[str] = None
+    issues: List[ProjectIssue] = []
+    guided_steps: List[GuidedStep] = []
+    fix_snippet: Optional[str] = None         # copyable code, command, or wiring pinout table
+    fix_snippet_label: Optional[str] = None   # e.g. "Arduino Fix Code", "Pinout / Wiring Guide", "Terminal Commands"
+    verification_checks: List[str] = []
+    safety_warning: Optional[str] = None
+    follow_up_questions: List[str] = []
+
+
+class VerifyGuideResponse(BaseModel):
+    answer: str
+    next_steps: List[str] = []
+    code_or_wiring: Optional[str] = None
+    status: str = "guiding"          # guiding | closer | resolved
+    follow_up_questions: List[str] = []
 
 
 # ── General Analyze ──────────────────────────────────────────────

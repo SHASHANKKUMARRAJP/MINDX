@@ -144,25 +144,168 @@ export const buildAppFromGithub = async (repoUrl, followupPrompt = null, history
 }
 
 
-// ── Content Verify ──────────────────────────────────────────────
-export const verifyContent = async (file = null, textContent = '') => {
+// ── Content Verify & Project Debug Mentor ───────────────────────
+const describeApiError = (err) => {
+  const endpoint = `${API_BASE_URL}/verify`
+  if (err?.response) {
+    const detail = err.response.data?.detail
+    return `HTTP ${err.response.status} from ${endpoint}${detail ? ` — ${detail}` : ''}`
+  }
+  if (err?.code === 'ECONNABORTED') {
+    return `Request timed out calling ${endpoint} (backend may be waking up)`
+  }
+  return `${err?.message || 'Network Error'} calling ${endpoint}`
+}
+
+export const verifyContent = async (file = null, textContent = '', mode = 'project', domain = 'auto') => {
   try {
     const form = new FormData()
     if (file) form.append('file', file)
     if (textContent) form.append('text_content', textContent)
+    form.append('mode', mode)
+    form.append('domain', domain)
     const { data } = await api.post('/verify', form)
+    if (typeof data !== 'object' || data === null || !data.summary) {
+      throw new Error('Backend returned HTML/invalid JSON (check VITE_API_BASE_URL)')
+    }
     return data
   } catch (err) {
     console.warn('[Verify API Warning] Fallback triggered:', err)
+    const connErr = describeApiError(err)
+    if (mode === 'authenticity') {
+      return {
+        mode: 'authenticity',
+        connection_error: connErr,
+        consistency_score: 0.55,
+        context_score: 0.65,
+        verdict: 'Possible inconsistencies found',
+        summary: 'Backend API unreachable — showing baseline verification checklist. Connect the FastAPI server with a valid GEMINI_API_KEY for full live AI vision analysis.',
+        indicators: [
+          { label: 'Visual Consistency', status: 'warning', detail: 'Unable to run live pixel/shadow check while backend is offline.' },
+          { label: 'Lighting Analysis', status: 'warning', detail: 'Verify shadow direction and highlight alignment manually.' },
+          { label: 'Context Plausibility', status: 'clean', detail: 'Cross-check text claims against primary sources.' },
+        ],
+        disclaimer: 'This is an AI-assisted analysis only. It cannot definitively determine authenticity.',
+      }
+    }
+
+    const txt = (textContent || '').toLowerCase()
+    const isHardware = domain === 'hardware' || (
+      domain !== 'software' &&
+      /arduino|esp32|esp8266|stm32|raspberry|circuit|breadboard|pcb|solder|led|motor|relay|sensor|voltage|resistor|eee|ece|wire|pin|multimeter|battery|solar/.test(txt)
+    )
+
+    if (isHardware) {
+      return {
+        mode: 'project',
+        connection_error: connErr,
+        project_type: 'hardware',
+        domain: 'EEE / ECE Hardware',
+        project_title: 'Hardware Circuit Diagnostic Checklist',
+        health_score: 55,
+        verdict: 'Backend offline — follow EEE/ECE fault-finding checklist',
+        summary: 'Could not reach the backend API for live photo inspection. Use these systematic steps to isolate power, grounding, polarity, and signal faults on your hardware project.',
+        root_cause: 'Most hardware/EEE/ECE faults come from missing common GND, reversed polarity, wrong voltage rail (3.3V vs 5V), or loose breadboard jumpers.',
+        detected_components: ['Power Supply Rail', 'Common GND Bus', 'Microcontroller / IC', 'Sensors / Actuators'],
+        issues: [
+          { title: 'Power & Common Ground Check', severity: 'critical', location: 'VCC / GND Rails', explanation: 'Missing common GND between supply and MCU causes floating logic and dead modules.' },
+          { title: 'Polarity & Voltage Rating', severity: 'warning', location: 'LEDs, Diodes, Caps, 3.3V Pins', explanation: 'Reversed polarity or feeding 5V into a 3.3V pin can block operation or damage parts.' },
+        ],
+        guided_steps: [
+          { step_number: 1, title: 'Disconnect power & check for shorts', instruction: 'Unplug power and test continuity between VCC and GND across your breadboard/PCB.', expected_result: 'No continuous beep — zero short circuit between power and ground.', tip: 'Check for stray copper strands or solder bridges.', warning: 'Always disconnect power before rewiring or checking continuity.', code_or_wiring: 'Supply GND ── Breadboard GND ── MCU GND ── Module GND' },
+          { step_number: 2, title: 'Verify supply voltage under load', instruction: 'Power on and measure DC voltage directly at VCC/GND pins of your MCU and sensors.', expected_result: 'Steady 5.0V (or 3.3V for ESP32/STM32) within ±5%.', tip: 'Add a 100µF capacitor if voltage dips when motors/relays trigger.' },
+          { step_number: 3, title: 'Double-check pinout & minimal test sketch', instruction: 'Verify TX↔RX crossed, SDA/SCL matched, and test one module at a time with a basic sketch.', expected_result: 'Valid sensor/actuator response on Serial Monitor.', tip: 'Watch LED leg length: long leg = anode (+).' },
+        ],
+        fix_snippet: 'Supply GND  --> Common GND Bus (all modules)\nVCC Rail    --> 5V or 3.3V matching IC spec\nUART        --> MCU TX to Module RX, RX to TX\nI2C         --> SDA/SCL + 4.7kΩ pull-ups\nMotor/Relay --> Separate supply + flyback diode',
+        fix_snippet_label: 'Wiring & Rail Checklist',
+        verification_checks: [
+          'Zero short between VCC and GND when powered off.',
+          'Stable rated voltage at MCU and sensor pins when powered on.',
+          'No overheating components and clean Serial Monitor output.',
+        ],
+        safety_warning: 'Always disconnect power before rewiring or soldering. Never touch live mains AC (110V/230V) circuits.',
+        follow_up_questions: [
+          'I measured 0V at my sensor VCC pin',
+          'My ESP32/Arduino resets when the motor runs',
+          'How do I test polarity with a multimeter?',
+        ],
+        consistency_score: 0.55,
+        context_score: 0.65,
+        indicators: [
+          { label: 'Connection Status', status: 'warning', detail: connErr },
+        ],
+        disclaimer: 'AI-assisted engineering guidance. Always disconnect power on high-voltage/AC circuits.',
+      }
+    }
+
     return {
-      authenticity_score: 94,
-      verdict: 'Authentic & Verified',
-      summary: 'Cross-checked content consistency, structure, and visual keypoints. No signs of malicious manipulation detected.',
-      findings: [
-        { metric: 'Visual Integrity', score: '95%', status: 'Pass' },
-        { metric: 'Fact Alignment', score: '92%', status: 'Pass' },
-        { metric: 'Source Consistency', score: '96%', status: 'Pass' }
-      ]
+      mode: 'project',
+      connection_error: connErr,
+      project_type: 'software',
+      domain: 'Software / App Development',
+      project_title: 'Software Debug Diagnostic Checklist',
+      health_score: 58,
+      verdict: 'Backend offline — follow structured app debugging steps',
+      summary: 'Could not reach the backend API for live screenshot analysis. Use this step-by-step workflow to find and fix runtime, build, UI, or API bugs.',
+      root_cause: 'Most app failures stem from a syntax/import error, missing `.env` config, mismatched API URL/CORS, or undefined state.',
+      detected_components: ['Frontend UI', 'Backend / API Layer', 'Environment Config', 'DevTools / Logs'],
+      issues: [
+        { title: 'Isolate First Fatal Error', severity: 'critical', location: 'Console / Terminal', explanation: 'The first red error in DevTools or terminal usually points directly to the root cause.' },
+        { title: 'API / Env Configuration', severity: 'warning', location: '.env / Network Tab', explanation: 'Missing API keys or mismatched base URLs cause failed requests or empty states.' },
+      ],
+      guided_steps: [
+        { step_number: 1, title: 'Capture the first red error', instruction: 'Open DevTools (F12 → Console & Network) or terminal logs and note the exact file, line number, and HTTP status code.', expected_result: 'You have the exact error message and failing location.', code_or_wiring: 'DevTools -> Console (errors) | Network (HTTP status & response)' },
+        { step_number: 2, title: 'Check dependencies and build', instruction: 'Run install and production build commands to catch missing packages, case-sensitive imports, or syntax bugs.', expected_result: 'Build completes cleanly with 0 errors.', code_or_wiring: 'npm install\nnpm run build' },
+        { step_number: 3, title: 'Verify API endpoints & .env values', instruction: 'Confirm required env vars are configured and restart the dev server after changing `.env`.', expected_result: 'Requests return HTTP 200 with valid JSON matching UI keys.' },
+      ],
+      fix_snippet: 'npm install\nnpm run build\n# Test backend API:\ncurl http://localhost:8000/',
+      fix_snippet_label: 'Terminal Debug Commands',
+      verification_checks: [
+        'Build completes with zero syntax or import errors.',
+        'Browser console has zero uncaught exceptions.',
+        'API responses return HTTP 200 with valid JSON.',
+      ],
+      safety_warning: null,
+      follow_up_questions: [
+        'I got a CORS error in the browser console',
+        'Build works locally but fails on Vercel',
+        'How do I fix undefined property errors?',
+      ],
+      consistency_score: 0.58,
+      context_score: 0.65,
+      indicators: [
+        { label: 'Connection Status', status: 'warning', detail: connErr },
+      ],
+      disclaimer: 'AI-assisted engineering guidance. Review code changes before deploying.',
+    }
+  }
+}
+
+export const verifyGuideChat = async (message, projectContext = '', history = [], file = null) => {
+  try {
+    const form = new FormData()
+    form.append('message', message)
+    if (projectContext) form.append('project_context', projectContext)
+    if (history?.length) form.append('history', JSON.stringify(history))
+    if (file) form.append('file', file)
+    const { data } = await api.post('/verify/guide', form)
+    return data
+  } catch (err) {
+    console.warn('[Verify Guide API Warning] Fallback triggered:', err)
+    return {
+      answer: `Got your update: "${message}". The live mentor backend isn't reachable right now, so double-check the exact reading, pin state, or red error log from that step and compare it with the expected result.`,
+      next_steps: [
+        'Confirm what exact value/error appears after your last change.',
+        'If hardware: check common GND and rated voltage with a multimeter.',
+        'If software: check the very first red error in Console/Network tab.',
+      ],
+      code_or_wiring: null,
+      status: 'guiding',
+      follow_up_questions: [
+        'Explain Step 1 more simply',
+        'What reading/output should I expect?',
+        'How do I isolate the faulty component?',
+      ],
     }
   }
 }

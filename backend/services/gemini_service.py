@@ -1371,7 +1371,7 @@ async def get_builder_suggestions(category: str = "All") -> dict:
 
 
 
-# ── Content Verification ─────────────────────────────────────────
+# ── Content Verification & Project Debug Mentor ──────────────────
 VERIFY_SYSTEM = """You are an AI content analysis expert. Analyze the provided content for visual/contextual consistency.
 Return ONLY valid JSON with this structure:
 {
@@ -1391,30 +1391,444 @@ Return ONLY valid JSON with this structure:
 Scores are 0.0-1.0 (1.0 = fully consistent). Be balanced, accurate, and always include the disclaimer."""
 
 
+PROJECT_VERIFY_SYSTEM = """You are MINDX Project Mentor — a senior multidisciplinary engineer specializing in:
+1. Hardware / EEE & ECE Projects: breadboard wiring, PCBs, soldering defects, Arduino / ESP32 / ESP8266 / STM32 / Raspberry Pi, sensors (HC-SR04, DHT11/22, IR, MQ, MPU6050), motor drivers (L298N, L293D, A4988), relays, power supplies, voltage regulators (7805, LM317, buck/boost), op-amps, transistors, resistors/color codes, LEDs/diodes polarity, multimeters, oscilloscopes, signal integrity, and schematic verification.
+2. Software / Application Projects: web apps (React, Next.js, HTML/CSS/JS, Vue), mobile apps (Flutter, React Native, Android), backend APIs (FastAPI, Node.js, Django, Spring), databases, terminal errors, stack traces, runtime bugs, UI/layout glitches, build errors, CORS/API issues, and code editor screenshots.
+3. Hybrid / IoT Projects: combining hardware firmware with cloud dashboards or mobile apps.
+
+YOUR MISSION:
+Carefully inspect the uploaded project photo (and any problem description the user provided). Identify what the project is, pinpoint every visible or likely problem, explain the root cause clearly, and guide the user step by step to ACTUALLY SOLVE it like a hands-on engineering mentor.
+
+GUIDELINES:
+- Be super concrete and practical. Reference actual visible components, pin numbers, wire colors, breadboard rows, solder joints, screen errors, line numbers, or UI elements when visible.
+- For hardware (EEE/ECE): ALWAYS check common culprits — reversed polarity (LED/diode/cap/IC), missing common GND between supply & MCU, floating inputs, wrong resistor value, short circuits between power rails, wrong voltage rail (3.3V vs 5V), TX/RX swapped, missing pull-up/pull-down resistors, cold solder joints, or loose jumper wires. Include a practical safety_warning (e.g., disconnect power before rewiring, watch AC mains voltage, check polarity before powering on).
+- For software/apps: Read exact error messages/logs from the screenshot, trace the root cause, give exact fix commands or code patches, and explain how to test/verify the fix.
+- Make `guided_steps` genuinely actionable in order: start from the safest/fastest check (Step 1) and progress to the fix and final test. Each step should tell the user what to do AND what `expected_result` they should see.
+- Provide `follow_up_questions` that represent realistic next questions/checks the user might click if they get stuck.
+- Always be honest if part of a photo is blurry or occluded — say what to check next or ask for a closer angle in a step/follow-up!
+
+Return ONLY valid JSON with this exact structure:
+{
+  "mode": "project",
+  "project_type": "hardware|software|hybrid",
+  "domain": "Specific domain e.g. 'ECE / Embedded Systems', 'EEE / Power Electronics', 'Web Application', 'Mobile App', 'Backend API', 'IoT Hybrid'",
+  "project_title": "Concise inferred project title (e.g. 'ESP32 Ultrasonic Distance Monitor' or 'React Login Flow CORS Error')",
+  "health_score": 65,
+  "verdict": "Short actionable status verdict (e.g. 'Wiring issue found — common GND missing' or 'Build error — undefined variable')",
+  "summary": "Clear 2-3 sentence overview of what is shown in the photo and its current state.",
+  "root_cause": "Most likely root cause explained clearly in plain language.",
+  "detected_components": ["Component/Tool/Framework 1", "Component 2", "..."],
+  "issues": [
+    {
+      "title": "Short issue title",
+      "severity": "critical|warning|info",
+      "location": "Specific pin/row/area on board OR file/line/UI area (or null if general)",
+      "explanation": "Why this causes the problem and how to spot it."
+    }
+  ],
+  "guided_steps": [
+    {
+      "step_number": 1,
+      "title": "Short imperative step title",
+      "instruction": "Exact, clear instruction the user should perform.",
+      "expected_result": "What the user should see/measure/hear if this step is right.",
+      "tip": "Helpful shortcut or mentor tip (or null)",
+      "warning": "Safety or gotcha warning for this specific step (or null)",
+      "code_or_wiring": "Optional short wiring map, pin table, terminal command, or code snippet for this step (or null)"
+    }
+  ],
+  "fix_snippet": "Complete copyable fix code, pinout/wiring table, or terminal commands (or null)",
+  "fix_snippet_label": "Wiring Pinout & Check Table | Fix Code Patch | Terminal Fix Commands | null",
+  "verification_checks": [
+    "Concrete check 1 to confirm the problem is solved",
+    "Concrete check 2 (e.g. multimeter voltage, Serial Monitor output, DevTools Network tab)"
+  ],
+  "safety_warning": "Safety notice (mandatory for hardware/EEE/ECE projects; null if pure software)",
+  "follow_up_questions": [
+    "Realistic follow-up question 1",
+    "Realistic follow-up question 2",
+    "Realistic follow-up question 3"
+  ],
+  "consistency_score": 0.65,
+  "context_score": 0.80,
+  "indicators": [
+    {"label": "Component / Stack Identification", "status": "clean|warning|suspicious", "detail": "..."},
+    {"label": "Connections / Syntax Integrity", "status": "clean|warning|suspicious", "detail": "..."},
+    {"label": "Power / Runtime Safety", "status": "clean|warning|suspicious", "detail": "..."}
+  ],
+  "disclaimer": "AI-assisted engineering guidance. For high-voltage or mains AC circuits, always disconnect power and verify with certified instruments/supervision."
+}"""
+
+
+PROJECT_GUIDE_SYSTEM = """You are MINDX Project Mentor continuing a hands-on troubleshooting session with a user working on their hardware (EEE/ECE/IoT) or software project.
+You are given the initial project diagnosis context, the conversation history, the user's latest message, and optionally a new updated photo showing their progress or issue.
+
+RULES:
+- Directly answer what the user just tried, observed, or asked.
+- If they sent a new photo, inspect the changes carefully (e.g., did they fix the wiring, what new error appears?).
+- Guide them forward with concise, concrete `next_steps` rather than repeating the entire original report.
+- Set `status` to:
+  - `"resolved"` if the problem clearly appears solved.
+  - `"closer"` if their check narrowed down the cause or confirmed partial progress.
+  - `"guiding"` if still diagnosing/fixing.
+- Include a safety note inside `answer` whenever dealing with live power, batteries, motors, or AC mains.
+
+Return ONLY valid JSON:
+{
+  "answer": "Clear, encouraging, direct mentor response explaining what their update means and what to do next.",
+  "next_steps": ["Concrete next step 1", "Concrete next step 2"],
+  "code_or_wiring": "Optional short snippet, pinout mapping, or command (or null)",
+  "status": "guiding|closer|resolved",
+  "follow_up_questions": ["Suggested quick reply 1", "Suggested quick reply 2", "Suggested quick reply 3"]
+}"""
+
+
 def _fallback_verify_content(has_image: bool, text_content: Optional[str]) -> dict:
-    """Fallback response if Gemini API call or JSON extraction fails for verify_content."""
+    """Fallback response if Gemini API call or JSON extraction fails for authenticity mode."""
     has_text = bool(text_content and text_content.strip())
     indicators = [
-        {"label": "Visual Consistency", "status": "suspicious" if has_image else "warning", "detail": "Unnatural composite edges and lighting mismatches detected."},
-        {"label": "Lighting Analysis", "status": "suspicious" if has_image else "clean", "detail": "Shadow angles and highlight gradients do not match the environment background."},
-        {"label": "Edge Analysis", "status": "warning", "detail": "Sharp boundaries around subject suggest manual cutout or synthetic generation."},
-        {"label": "Metadata Consistency", "status": "warning", "detail": "EXIF metadata missing or incompatible with visual file header."},
-        {"label": "Context Plausibility", "status": "suspicious" if has_text else "warning", "detail": "Visual composition presents unnatural elements or severe logical contradictions."}
+        {"label": "Visual Consistency", "status": "warning" if has_image else "clean", "detail": "Live AI vision check unavailable; visual anomaly scan fell back to baseline check."},
+        {"label": "Lighting Analysis", "status": "warning" if has_image else "clean", "detail": "Check shadow direction and highlight alignment manually."},
+        {"label": "Edge Analysis", "status": "warning", "detail": "Inspect boundaries around the subject for cutout artifacts."},
+        {"label": "Metadata Consistency", "status": "warning", "detail": "Verify original EXIF/source metadata if available."},
+        {"label": "Context Plausibility", "status": "warning" if has_text else "clean", "detail": "Cross-check stated claims against primary sources."}
     ]
     return {
-        "consistency_score": 0.25 if has_image else 0.45,
-        "context_score": 0.30 if has_text else 0.50,
+        "mode": "authenticity",
+        "consistency_score": 0.55 if has_image else 0.65,
+        "context_score": 0.60 if has_text else 0.65,
         "indicators": indicators,
-        "summary": "AI visual analysis identified significant anomalies, including floating composite elements, unnatural shadow alignment, and synthetic image artifacts.",
-        "verdict": "Multiple anomalies detected",
+        "summary": "Live AI analysis could not be reached (check GEMINI_API_KEY in backend). Showing a baseline verification checklist.",
+        "verdict": "Possible inconsistencies found",
         "disclaimer": "This is an AI-assisted analysis only. It cannot definitively determine authenticity."
     }
 
 
-async def verify_content(image_bytes: Optional[bytes], mime_type: Optional[str], text_content: Optional[str]) -> dict:
-    parts = [VERIFY_SYSTEM]
-    has_image = bool(image_bytes)
+def _fallback_verify_project(has_image: bool, text_content: Optional[str], domain: str = "auto") -> dict:
+    """Smart resilient fallback for project troubleshooting mode."""
+    txt = (text_content or "").lower()
+    hw_keywords = ["arduino", "esp32", "esp8266", "stm32", "raspberry", "circuit", "breadboard", "pcb", "solder", "led", "motor", "relay", "sensor", "voltage", "current", "resistor", "capacitor", "transistor", "op-amp", "eee", "ece", "wire", "pin", "multimeter", "battery", "power", "5v", "3.3v", "gnd", "ultrasonic", "servo"]
+    sw_keywords = ["react", "vite", "node", "python", "fastapi", "django", "flutter", "android", "css", "html", "js", "api", "cors", "error", "bug", "crash", "build", "deploy", "vercel", "sql", "database", "login", "app", "ui", "screen", "console", "undefined", "null", "import", "module", "500", "404"]
 
+    if domain == "hardware":
+        is_hardware = True
+    elif domain == "software":
+        is_hardware = False
+    else:
+        hw_score = sum(1 for k in hw_keywords if k in txt)
+        sw_score = sum(1 for k in sw_keywords if k in txt)
+        is_hardware = hw_score >= sw_score
+
+    if is_hardware:
+        return {
+            "mode": "project",
+            "project_type": "hardware",
+            "domain": "EEE / ECE Hardware",
+            "project_title": "Hardware Circuit Diagnostic Checklist",
+            "health_score": 55,
+            "verdict": "Live AI offline — follow structured hardware fault-finding checklist",
+            "summary": "The live Gemini Vision API could not be reached (verify GEMINI_API_KEY on the backend). Use this systematic EEE/ECE debugging workflow to isolate power, grounding, polarity, and signal faults.",
+            "root_cause": "Most breadboard and embedded hardware failures come from missing common GND, reversed polarity, wrong supply voltage, or loose jumper connections.",
+            "detected_components": ["Power Supply Rail", "Ground (GND) Bus", "Microcontroller / IC", "Signal / Sensor Leads"],
+            "issues": [
+                {
+                    "title": "Power & Common Ground Check Needed",
+                    "severity": "critical",
+                    "location": "VCC / GND Power Rails",
+                    "explanation": "If the MCU and external module/motor supply don't share a common GND, logic signals float and modules won't respond."
+                },
+                {
+                    "title": "Polarity & Component Rating Check",
+                    "severity": "warning",
+                    "location": "LEDs, Diodes, Capacitors, ICs",
+                    "explanation": "Reversed electrolytic capacitors, diodes, or LEDs prevent current flow or can damage components."
+                },
+                {
+                    "title": "Continuity & Loose Breadboard Contacts",
+                    "severity": "info",
+                    "location": "Breadboard Rows & Jumper Wires",
+                    "explanation": "Split breadboard power rails (gap in the middle) and oxidized jumpers frequently cause intermittent faults."
+                }
+            ],
+            "guided_steps": [
+                {
+                    "step_number": 1,
+                    "title": "Disconnect power and inspect rails visually",
+                    "instruction": "Unplug USB/battery. Trace VCC and GND wires from source to every IC and sensor. Check for stray copper strands, solder bridges, or split breadboard power rails.",
+                    "expected_result": "Zero direct shorts between VCC and GND; all power rails continuous.",
+                    "tip": "On a multimeter in continuity mode, probes across VCC and GND should NOT beep continuously.",
+                    "warning": "Always disconnect power before changing wiring or testing continuity/resistance.",
+                    "code_or_wiring": "Power Source GND ── Common Breadboard GND ── MCU GND ── Sensor/Driver GND"
+                },
+                {
+                    "step_number": 2,
+                    "title": "Measure supply voltages under load",
+                    "instruction": "Power the circuit and measure DC voltage directly at the VCC and GND pins of the microcontroller and each sensor/module.",
+                    "expected_result": "Stable 5.0V (or 3.3V for ESP32/STM32) within ±5% — not sagging below threshold.",
+                    "tip": "If voltage drops when a motor/relay kicks on, add a separate supply and decoupling capacitor (100µF + 0.1µF).",
+                    "warning": "Avoid shorting adjacent IC pins with multimeter probes.",
+                    "code_or_wiring": None
+                },
+                {
+                    "step_number": 3,
+                    "title": "Verify pin mapping and signal polarity",
+                    "instruction": "Cross-check your code's pin numbers against actual physical wiring (note TX goes to RX, SDA to SDA, SCL to SCL). Confirm LED anode (+, longer leg) faces the resistor/signal.",
+                    "expected_result": "Every pin matches firmware definitions and sensors output valid readings on Serial Monitor.",
+                    "tip": "Test one module at a time using a minimal blink/read sketch before integrating the full project.",
+                    "warning": None,
+                    "code_or_wiring": "UART: MCU TX -> Module RX | MCU RX -> Module TX | GND -> GND"
+                },
+                {
+                    "step_number": 4,
+                    "title": "Confirm fix with a minimal test",
+                    "instruction": "Upload a simple serial test or blink check to confirm the microcontroller is alive and receiving sensor data cleanly.",
+                    "expected_result": "Consistent, expected output values with no overheating or random resets.",
+                    "tip": "Feel components briefly — regulators or ICs getting hot within seconds signal a short or reverse polarity.",
+                    "warning": "Cut power immediately if you smell burning or see excessive heat.",
+                    "code_or_wiring": None
+                }
+            ],
+            "fix_snippet": "Standard Debug Rail Verification:\nVCC -> Measure 5V/3.3V directly on IC pin\nGND -> Common ground tied across ALL supplies\nI2C -> SDA/SCL with 4.7kΩ pull-ups to VCC\nUART -> TX<->RX crossed, matching baud rate (9600/115200)\nMotor/Relay -> Separate power + flyback diode (1N4007)",
+            "fix_snippet_label": "Hardware Pinout & Verification Reference",
+            "verification_checks": [
+                "VCC-to-GND resistance is not a short circuit when powered off.",
+                "Supply voltage remains stable (3.3V or 5V) when powered on.",
+                "MCU responds cleanly via Serial Monitor / status LED without rebooting."
+            ],
+            "safety_warning": "Always disconnect power before rewiring or soldering. Never touch mains AC (110V/230V) circuits while energized.",
+            "follow_up_questions": [
+                "I measured 0V at my module's VCC pin — what should I check?",
+                "My ESP32/Arduino keeps rebooting when the motor turns on",
+                "Explain how to check continuity with a multimeter"
+            ],
+            "consistency_score": 0.55,
+            "context_score": 0.65,
+            "indicators": [
+                {"label": "Mode Status", "status": "warning", "detail": "Fallback diagnostic checklist shown because live Gemini API was unreachable."},
+                {"label": "Safety Priority", "status": "clean", "detail": "Power-off continuity & voltage rail checks included."},
+                {"label": "Input Coverage", "status": "clean" if has_image else "warning", "detail": "Image attached." if has_image else "Add a clear photo of wiring/PCB for targeted pin-level inspection."}
+            ],
+            "disclaimer": "AI-assisted engineering guidance. For high-voltage or mains AC circuits, always disconnect power and verify with certified instruments/supervision."
+        }
+    else:
+        return {
+            "mode": "project",
+            "project_type": "software",
+            "domain": "Software / Web & App Development",
+            "project_title": "Software Project Diagnostic Checklist",
+            "health_score": 58,
+            "verdict": "Live AI offline — follow structured software debugging checklist",
+            "summary": "The live Gemini Vision API could not be reached (verify GEMINI_API_KEY on the backend). Follow these steps to isolate build errors, runtime exceptions, API failures, or layout issues.",
+            "root_cause": "Common application issues stem from missing environment variables, mismatched API URLs/CORS headers, null/undefined state, or uncaught syntax/dependency errors.",
+            "detected_components": ["Frontend UI", "API / Backend Layer", "Environment Config", "Browser DevTools / Logs"],
+            "issues": [
+                {
+                    "title": "Exact Error Trace Required",
+                    "severity": "critical",
+                    "location": "Browser Console / Terminal Logs",
+                    "explanation": "Pinpointing the exact first error line prevents chasing secondary cascading errors."
+                },
+                {
+                    "title": "API / Environment Configuration Check",
+                    "severity": "warning",
+                    "location": ".env / Network Tab",
+                    "explanation": "Wrong base URLs, missing API keys, or blocked CORS requests commonly cause silent failures or fallbacks."
+                }
+            ],
+            "guided_steps": [
+                {
+                    "step_number": 1,
+                    "title": "Read the FIRST error message in Console or Terminal",
+                    "instruction": "Open Browser DevTools (F12 → Console & Network) or check your server terminal. Scroll to the very first red error and note the exact filename, line number, and HTTP status code.",
+                    "expected_result": "You have the exact failing file/line or status code (e.g. 404, 500, CORS, TypeError).",
+                    "tip": "Ignore warning lines temporarily — focus on the first fatal error.",
+                    "warning": None,
+                    "code_or_wiring": "DevTools -> Console (JS errors) | Network (API status & response body)"
+                },
+                {
+                    "step_number": 2,
+                    "title": "Verify dependencies and clean build",
+                    "instruction": "Ensure packages are installed and run the project build/dev command to rule out missing imports or syntax mismatches.",
+                    "expected_result": "Build completes with 0 syntax/import errors.",
+                    "tip": "Look closely for mismatched curly braces, case-sensitive filenames (especially on Linux/Vercel), and missing exports.",
+                    "warning": None,
+                    "code_or_wiring": "npm install\nnpm run build"
+                },
+                {
+                    "step_number": 3,
+                    "title": "Validate environment variables & API response",
+                    "instruction": "Check that required `.env` values are set and match the keys expected in code (e.g. `VITE_API_BASE_URL` on frontend, `GEMINI_API_KEY` on backend). Confirm the API returns the JSON shape your UI reads.",
+                    "expected_result": "Network request returns HTTP 200 with valid JSON matching UI property names.",
+                    "tip": "Restart the dev server after editing any `.env` file.",
+                    "warning": "Never commit real API keys to public GitHub repositories.",
+                    "code_or_wiring": None
+                }
+            ],
+            "fix_snippet": "# Quick Diagnostic Commands\nnpm install\nnpm run build\n# Check backend health (FastAPI)\ncurl http://localhost:8000/",
+            "fix_snippet_label": "Terminal Diagnostic Commands",
+            "verification_checks": [
+                "Production build completes without syntax or missing-import errors.",
+                "Browser Console shows zero uncaught red exceptions.",
+                "Network tab shows HTTP 200 responses with expected JSON payload."
+            ],
+            "safety_warning": None,
+            "follow_up_questions": [
+                "I got a CORS error in the browser console",
+                "My build works locally but fails on Vercel",
+                "Explain this TypeError: cannot read properties of undefined"
+            ],
+            "consistency_score": 0.58,
+            "context_score": 0.65,
+            "indicators": [
+                {"label": "Mode Status", "status": "warning", "detail": "Fallback diagnostic checklist shown because live Gemini API was unreachable."},
+                {"label": "Input Coverage", "status": "clean" if has_image else "warning", "detail": "Screenshot attached." if has_image else "Upload a clear screenshot of the error or UI for targeted debugging."}
+            ],
+            "disclaimer": "AI-assisted engineering guidance. Always review code patches before deploying to production."
+        }
+
+
+def _fallback_verify_guide(message: str, project_context: str = "") -> dict:
+    """Resilient fallback for follow-up mentor chat."""
+    return {
+        "answer": f"I received your update: \"{message}\". Live Gemini mentoring is temporarily unreachable (check GEMINI_API_KEY on the backend). Based on your project context, isolate the single variable you just changed: check the exact measurement/error output at that point and compare it against the step's expected result.",
+        "next_steps": [
+            "Double-check the exact reading/error message produced right after your last change.",
+            "Share a closer photo of the specific pin/connection or paste the full red error log.",
+            "Confirm GEMINI_API_KEY is configured on the backend for full live AI vision mentoring."
+        ],
+        "code_or_wiring": None,
+        "status": "guiding",
+        "follow_up_questions": [
+            "What exact reading or error code should I look for?",
+            "How do I isolate this part by itself?",
+            "Can I use an alternative component or workaround?"
+        ]
+    }
+
+
+async def verify_content(
+    image_bytes: Optional[bytes],
+    mime_type: Optional[str],
+    text_content: Optional[str],
+    mode: str = "project",
+    domain: str = "auto",
+) -> dict:
+    has_image = bool(image_bytes)
+    is_project_mode = (mode or "project").lower() != "authenticity"
+
+    if is_project_mode:
+        domain_hint = {
+            "hardware": "USER HINT: This is a HARDWARE / EEE / ECE project (circuits, PCB, breadboard, microcontroller, sensors, power electronics).",
+            "software": "USER HINT: This is a SOFTWARE / APPLICATION project (web/mobile app, code, terminal, API, UI bug).",
+        }.get((domain or "auto").lower(), "Auto-detect whether this is a Hardware (EEE/ECE), Software/Application, or Hybrid IoT project.")
+
+        parts = [PROJECT_VERIFY_SYSTEM, domain_hint]
+        if image_bytes:
+            # Send full uncropped frame so bottom components (controllers, batteries, footer errors) stay intact
+            img_part = _prepare_image_part(image_bytes, mime_type or "image/jpeg")
+            if img_part:
+                parts.append(img_part)
+        if text_content and text_content.strip():
+            parts.append(f"User's problem description / symptom:\n{text_content.strip()}")
+        else:
+            parts.append("The user uploaded this project photo without a text description. Identify the project, spot visible issues or improvement risks, and guide them step-by-step to verify and fix it.")
+
+        data = None
+        try:
+            response = await asyncio.to_thread(_generate_with_fallback, parts, 0.2)
+            data = _extract_json(response.text)
+        except Exception as e:
+            print(f"[Verify Project Error] Gemini call failed: {e}")
+            return _fallback_verify_project(has_image, text_content, domain)
+
+        if not isinstance(data, dict) or not data.get("summary"):
+            return _fallback_verify_project(has_image, text_content, domain)
+
+        fallback_p = _fallback_verify_project(has_image, text_content, domain)
+
+        # Sanitize issues
+        valid_severities = {"critical", "warning", "info"}
+        clean_issues = []
+        for iss in (data.get("issues") or []):
+            if isinstance(iss, dict):
+                sev = str(iss.get("severity") or "warning").lower()
+                clean_issues.append({
+                    "title": str(iss.get("title") or "Potential Issue"),
+                    "severity": sev if sev in valid_severities else "warning",
+                    "location": str(iss.get("location")) if iss.get("location") else None,
+                    "explanation": str(iss.get("explanation") or "")
+                })
+
+        # Sanitize guided steps
+        clean_steps = []
+        for idx, st in enumerate(data.get("guided_steps") or [], start=1):
+            if isinstance(st, dict):
+                try:
+                    step_num = int(st.get("step_number") or idx)
+                except (TypeError, ValueError):
+                    step_num = idx
+                clean_steps.append({
+                    "step_number": step_num,
+                    "title": str(st.get("title") or f"Step {idx}"),
+                    "instruction": str(st.get("instruction") or ""),
+                    "expected_result": str(st.get("expected_result")) if st.get("expected_result") else None,
+                    "tip": str(st.get("tip")) if st.get("tip") else None,
+                    "warning": str(st.get("warning")) if st.get("warning") else None,
+                    "code_or_wiring": str(st.get("code_or_wiring")) if st.get("code_or_wiring") else None,
+                })
+
+        # Sanitize indicators
+        valid_statuses = {"clean", "warning", "suspicious"}
+        clean_indicators = []
+        for ind in (data.get("indicators") or []):
+            if isinstance(ind, dict):
+                status = str(ind.get("status") or "warning").lower()
+                clean_indicators.append({
+                    "label": str(ind.get("label") or "Diagnostic Check"),
+                    "status": status if status in valid_statuses else "warning",
+                    "detail": str(ind.get("detail") or "Checked.")
+                })
+
+        try:
+            health = int(float(data.get("health_score", 65)))
+        except (TypeError, ValueError):
+            health = 65
+        health = min(max(health, 0), 100)
+
+        try:
+            proj_ctx_score = float(data.get("context_score", health / 100.0))
+        except (TypeError, ValueError):
+            proj_ctx_score = health / 100.0
+
+        p_type = str(data.get("project_type") or fallback_p["project_type"]).lower()
+        if p_type not in {"hardware", "software", "hybrid"}:
+            p_type = fallback_p["project_type"]
+
+        return {
+            "mode": "project",
+            "project_type": p_type,
+            "domain": str(data.get("domain") or fallback_p["domain"]),
+            "project_title": str(data.get("project_title") or "Project Diagnostic Report"),
+            "health_score": health,
+            "verdict": str(data.get("verdict") or "Diagnostic complete — follow guided steps below"),
+            "summary": str(data.get("summary") or fallback_p["summary"]),
+            "root_cause": str(data.get("root_cause")) if data.get("root_cause") else None,
+            "detected_components": [str(c) for c in (data.get("detected_components") or [])],
+            "issues": clean_issues,
+            "guided_steps": clean_steps if clean_steps else fallback_p["guided_steps"],
+            "fix_snippet": str(data.get("fix_snippet")) if data.get("fix_snippet") else None,
+            "fix_snippet_label": str(data.get("fix_snippet_label")) if data.get("fix_snippet_label") else None,
+            "verification_checks": [str(v) for v in (data.get("verification_checks") or [])],
+            "safety_warning": str(data.get("safety_warning")) if data.get("safety_warning") else None,
+            "follow_up_questions": [str(q) for q in (data.get("follow_up_questions") or [])][:4],
+            "consistency_score": round(health / 100.0, 2),
+            "context_score": round(min(max(proj_ctx_score, 0.0), 1.0), 2),
+            "indicators": clean_indicators if clean_indicators else fallback_p["indicators"],
+            "disclaimer": str(data.get("disclaimer") or "AI-assisted engineering guidance. For high-voltage or mains AC circuits, always disconnect power and verify with certified instruments/supervision."),
+        }
+
+    # Legacy Authenticity verification mode
+    parts = [VERIFY_SYSTEM]
     if image_bytes:
         img_part = _prepare_image_part(image_bytes, mime_type)
         if img_part:
@@ -1460,6 +1874,7 @@ async def verify_content(image_bytes: Optional[bytes], mime_type: Optional[str],
         ctx_score = 0.5
 
     return {
+        "mode": "authenticity",
         "consistency_score": min(max(c_score, 0.0), 1.0),
         "context_score": min(max(ctx_score, 0.0), 1.0),
         "indicators": clean_indicators,
@@ -1467,6 +1882,56 @@ async def verify_content(image_bytes: Optional[bytes], mime_type: Optional[str],
         "verdict": str(data.get("verdict") or "Possible inconsistencies found"),
         "disclaimer": str(data.get("disclaimer") or "This is an AI-assisted analysis only. It cannot definitively determine authenticity.")
     }
+
+
+async def verify_guide_chat(
+    message: str,
+    project_context: str = "",
+    history: Optional[list] = None,
+    image_bytes: Optional[bytes] = None,
+    mime_type: Optional[str] = None,
+) -> dict:
+    """Interactive follow-up troubleshooting mentor chat (supports optional updated photo)."""
+    history_text = ""
+    if history and isinstance(history, list):
+        lines = []
+        for turn in history[-8:]:
+            if isinstance(turn, dict):
+                role = "User" if turn.get("role") == "user" else "Mentor"
+                lines.append(f"{role}: {str(turn.get('text') or '')[:600]}")
+        history_text = "\n".join(lines)
+
+    prompt = (
+        f"{PROJECT_GUIDE_SYSTEM}\n\n"
+        f"INITIAL PROJECT DIAGNOSIS CONTEXT:\n{project_context[:4000]}\n\n"
+        f"RECENT CONVERSATION:\n{history_text or '(none yet)'}\n\n"
+        f"USER'S LATEST UPDATE / QUESTION:\n{message}"
+    )
+
+    parts = [prompt]
+    if image_bytes:
+        img_part = _prepare_image_part(image_bytes, mime_type or "image/jpeg")
+        if img_part:
+            parts.append(img_part)
+
+    try:
+        response = await asyncio.to_thread(_generate_with_fallback, parts, 0.25)
+        data = _extract_json(response.text)
+        if isinstance(data, dict) and data.get("answer"):
+            status = str(data.get("status") or "guiding").lower()
+            if status not in {"guiding", "closer", "resolved"}:
+                status = "guiding"
+            return {
+                "answer": str(data.get("answer")),
+                "next_steps": [str(s) for s in (data.get("next_steps") or [])],
+                "code_or_wiring": str(data.get("code_or_wiring")) if data.get("code_or_wiring") else None,
+                "status": status,
+                "follow_up_questions": [str(q) for q in (data.get("follow_up_questions") or [])][:4],
+            }
+    except Exception as e:
+        print(f"[Verify Guide Chat Error] Gemini call failed: {e}")
+
+    return _fallback_verify_guide(message, project_context)
 
 
 
