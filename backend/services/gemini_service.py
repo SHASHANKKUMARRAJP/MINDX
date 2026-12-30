@@ -775,38 +775,26 @@ async def extract_knowledge(texts: list[str], filenames: list[str]) -> dict:
 
 
 # ── App Builder ──────────────────────────────────────────────────
-APP_BUILDER_SYSTEM = """You are a principal full-stack web architect and UI/UX designer.
-Build a COMPLETE, PRODUCTION-READY, FULLY FUNCTIONAL single-file HTML5/CSS3/ES6 website that fulfills the user's prompt immediately out of the box.
+APP_BUILDER_SYSTEM = """You are a principal software architect and award-winning product designer (Stripe / Linear / Vercel / Apple caliber).
+Build a FLAGSHIP, HIGH-LEVEL, PRODUCTION-GRADE, MULTI-VIEW interactive web application in a single self-contained HTML5 file.
 
-STRICT PRODUCTION QUALITY REQUIREMENTS:
-1. COMPLETE MULTI-SECTION WEBSITE (NO STUBS OR PLACEHOLDERS):
-   - Never output "Coming Soon", "Lorem ipsum", or empty placeholder boxes. Write authentic, realistic domain copy, real product/service names, realistic metrics, pricing, testimonials, and FAQs.
-   - Include a sticky responsive navigation bar with working section links + mobile hamburger menu drawer, a compelling hero section, rich core interactive sections, and a complete footer with newsletter signup.
-2. GENUINE INTERACTIVITY IN VANILLA JAVASCRIPT:
-   - Every button, tab, filter, search bar, form, modal, and toggle MUST actually work!
-   - Include domain-appropriate functionality:
-     * E-commerce / Store: category filters, search, product quick-view modal, working shopping cart drawer (add/remove/qty/subtotal), and checkout confirmation toast.
-     * SaaS / Startup / Landing: interactive monthly/annual pricing toggle, live interactive product demo/calculator, FAQ accordion, and working signup/contact modal.
-     * Portfolio / Agency / Restaurant: filterable gallery/menu, item detail modal, booking/contact form with instant validation & confirmation state.
-     * Dashboard / Productivity / Tool: working CRUD (create/edit/delete/filter), live SVG/CSS charts or progress metrics, and `localStorage` persistence.
-3. VISUAL DESIGN & RESPONSIVENESS:
-   - Adapt the visual theme (dark glassmorphism, crisp light minimal, warm editorial, vibrant gradient, etc.) to best match the user's prompt. Default to sleek modern dark glassmorphism if unspecified.
-   - Fully responsive across mobile (375px) and desktop (1280px+) using CSS Grid/Flexbox, Google Fonts, smooth hover/scroll transitions, and clean accessibility.
-4. VALID STANDALONE DOCUMENT:
-   - The `code` field MUST be a complete `<!DOCTYPE html><html lang="en">...</html>` document with all `<style>` and `<script>` inline so it runs immediately in an iframe or browser tab with zero external build tools.
+STRICT HIGH-LEVEL ENGINEERING & DESIGN STANDARDS:
+1. MULTI-VIEW APPLICATION ARCHITECTURE (NOT A BASIC STATIC PAGE):
+   - Build a cohesive single-file SPA with working navigation (sticky top navbar and/or collapsible sidebar) that switches smoothly between 3 to 5 rich views/sections (e.g., Home/Overview, Interactive Workspace/Catalog, Live Analytics/Insights, Pricing/Plans or Settings, plus Modals/Drawers).
+   - Include a working mobile hamburger menu drawer for small screens (375px+).
+2. DEEP CLIENT-SIDE INTERACTIVITY & REAL STATE:
+   - Every single button, tab, search input, filter chip, sort dropdown, form, toggle, modal, and drawer MUST work end-to-end in JavaScript.
+   - Include `localStorage` persistence where appropriate (saved items, cart, tasks, preferences, bookings) + a "Reset Demo Data" option.
+   - Include toast notifications for user actions, form validation with clear feedback, and interactive detail/create modals.
+   - Populate with 8–12 rich, realistic domain records (real names, metrics, dates, descriptions, tags, prices) — NEVER "Lorem ipsum", "Coming Soon", or empty boxes.
+3. VISUAL EXCELLENCE & DATA VISUALIZATION:
+   - You MAY include `<script src="https://cdn.tailwindcss.com"></script>` and Google Fonts (`Plus Jakarta Sans`, `Outfit`, `Inter`, `JetBrains Mono`) for crisp, modern typography and responsive layout.
+   - Include custom CSS animations, refined borders, subtle gradients, glass/elevated cards, and **inline SVG charts / progress rings / sparklines** (avoid broken external image URLs — use inline SVGs, CSS artwork, and crisp icons).
+   - Adapt the aesthetic to fit the domain (sleek dark obsidian/cyan-purple for AI/dev/fintech, crisp editorial light or warm dark for e-commerce/hospitality/healthcare/education).
+4. VALID STANDALONE OUTPUT:
+   - Must run immediately inside an `<iframe srcdoc>` or standalone browser tab with zero external build steps.
 
-Return ONLY valid JSON with this exact structure:
-{
-  "app_name": "Descriptive Website Name",
-  "description": "Concise 1-2 sentence summary of the website and its interactive features",
-  "components": [
-    {"name": "Navbar", "purpose": "Sticky navigation with mobile drawer", "props": ["links", "cta"]},
-    {"name": "HeroSection", "purpose": "Main value proposition and primary CTA", "props": ["headline", "action"]}
-  ],
-  "code": "<!DOCTYPE html><html lang=\"en\">...complete HTML/CSS/JS...</html>",
-  "tech_stack": ["HTML5", "CSS3", "Vanilla ES6 JS", "Responsive Grid"],
-  "preview_hint": "Summary of sections and interactive features ready to test"
-}"""
+Return ONLY valid JSON or the delimiter format requested, with complete working HTML/CSS/JS."""
 
 
 def _generate_fallback_html(title: str, prompt: str) -> str:
@@ -1526,7 +1514,7 @@ Update and improve the complete website code based on the instruction above whil
     try:
         response = await asyncio.wait_for(
             asyncio.to_thread(_generate_raw_with_fallback, full_prompt, 0.35, 8192),
-            timeout=55.0,
+            timeout=80.0,
         )
         raw_text = (response.text or "").strip()
 

@@ -4,6 +4,14 @@ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { generateApp, fetchBuilderSuggestions, buildAppFromGithub, askGithubRepo } from '../services/api'
 
+const ARCHITECTURES = [
+  { id: 'webapp', label: '⚡ Full Interactive Web App', suffix: 'Build as a high-level multi-view interactive web application with navigation tabs, live search & filters, CRUD/create modal, inline SVG analytics chart, toast notifications, and localStorage persistence.' },
+  { id: 'saas', label: '🚀 Flagship SaaS Site', suffix: 'Build as a Stripe/Linear-caliber SaaS website with sticky responsive navbar, hero with interactive live product demo, monthly/annual pricing toggle, customer testimonials, FAQ accordion, and signup modal.' },
+  { id: 'store', label: '🛒 E-Commerce Storefront', suffix: 'Build as a full e-commerce storefront with 8+ realistic products, category filters, live search, sort dropdown, product quick-view modal, and working slide-out shopping cart drawer with quantity controls & checkout.' },
+  { id: 'dashboard', label: '📊 Analytics Dashboard', suffix: 'Build as an executive analytics & management dashboard with sidebar navigation, KPI cards, interactive SVG charts, searchable/sortable data table, detail drawer, and record creation modal.' },
+  { id: 'portfolio', label: '🎨 Portfolio / Agency', suffix: 'Build as a flagship creative portfolio/agency website with filterable case studies, interactive project detail modal, services breakdown, client testimonials, and validated contact/booking form.' },
+]
+
 const EXAMPLES = [
   'Build a complete SaaS AI startup website with interactive pricing toggle, live demo, FAQ accordion, and signup modal',
   'Create a full e-commerce sneaker store with category filters, search, product quick-view, and working shopping cart drawer',
@@ -50,6 +58,7 @@ const BUILD_FLOW_STEPS = [
 
 export default function Builder() {
   const [mainMode, setMainMode] = useState('build') // 'build' | 'discover' | 'github'
+  const [selectedArch, setSelectedArch] = useState('webapp')
   const [prompt, setPrompt] = useState('')
   const [githubUrl, setGithubUrl] = useState('')
   const [followup, setFollowup] = useState('')
@@ -128,8 +137,12 @@ export default function Builder() {
 
   // 1. Build My Idea / Discover Build
   const handleGenerate = async (isFollowup = false, overridePrompt = null) => {
-    const text = overridePrompt || (isFollowup ? followup : prompt)
-    if (!text.trim()) return
+    const rawText = overridePrompt || (isFollowup ? followup : prompt)
+    if (!rawText.trim()) return
+    const archSpec = ARCHITECTURES.find(a => a.id === selectedArch)?.suffix || ''
+    const text = isFollowup
+      ? rawText
+      : `${rawText.trim()}\n\nARCHITECTURE DIRECTIVE: ${archSpec}`
     setLoading(true)
     setError(null)
     if (overridePrompt) {
@@ -285,6 +298,29 @@ export default function Builder() {
                   {ex}
                 </button>
               ))}
+            </div>
+
+            {/* Architecture Level Selector */}
+            <div className="mb-4">
+              <span className="text-[11px] font-outfit text-white/40 uppercase tracking-widest block mb-2">
+                Project Architecture Level
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {ARCHITECTURES.map(a => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => setSelectedArch(a.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-outfit transition-all border ${
+                      selectedArch === a.id
+                        ? 'bg-pink-500/20 border-pink-400/50 text-pink-200 font-semibold shadow-sm'
+                        : 'bg-white/[0.03] border-white/10 text-white/55 hover:text-white/85'
+                    }`}
+                  >
+                    {a.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <button
