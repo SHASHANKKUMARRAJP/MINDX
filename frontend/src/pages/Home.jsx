@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useDropzone } from 'react-dropzone'
-import { generalAnalyze, buildNotebook, notebookAction, notebookChat, analyzeGithubRepo, askGithubRepo, extractKnowledge } from '../services/api'
+import { generalAnalyze, buildNotebook, notebookAction, notebookChat, generateNotebookSlides, analyzeGithubRepo, askGithubRepo, extractKnowledge } from '../services/api'
 import NotebookContextPanel from '../components/NotebookContextPanel'
 import NotebookGraph from '../components/NotebookGraph'
 import KnowledgeGraph from '../components/KnowledgeGraph'
@@ -112,117 +112,436 @@ function ChatMsg({ msg }) {
 
 // ─── Notebook Studio View Sub-components ──────────────────────────────────────
 
-function SlideDeckView({ nodes = [], summary = '', keyThemes = [], files = [] }) {
+function SlideDeckView({ nodes = [], edges = [], summary = '', keyThemes = [], files = [], sourceCtx = '', aiDeck = null, setAiDeck = null }) {
   const [slide, setSlide] = useState(0)
+  const [showNotes, setShowNotes] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [genErr, setGenErr] = useState(null)
+  const [copied, setCopied] = useState(false)
 
-  const slides = useMemo(() => {
+  // Instant rich fallback deck built from graph hierarchy & edges while/if deep AI deck loads
+  const instantSlides = useMemo(() => {
+    const safeNodes = Array.isArray(nodes) ? nodes : []
+    const safeEdges = Array.isArray(edges) ? edges : []
+    const nodeMap = new Map(safeNodes.map(n => [n.id, n]))
+    const childMap = new Map()
+    safeNodes.forEach(n => {
+      if (n.parent_id) {
+        if (!childMap.has(n.parent_id)) childMap.set(n.parent_id, [])
+        childMap.get(n.parent_id).push(n)
+      }
+    })
+    const root = safeNodes.find(n => n.is_root || n.id === 'root') || safeNodes[0]
+
     const list = []
     list.push({
-      type: 'title',
-      title: 'Notebook Synthesis & Concept Slide Deck',
-      subtitle: `${files.length} Source Document${files.length !== 1 ? 's' : ''} Ingested`,
-      summary: summary || 'Comprehensive study deck synthesized from uploaded notebook sources.',
-      keyThemes: keyThemes
+      slide_number: 1,
+      slide_type: 'title',
+      badge: 'OVERVIEW',
+      title: root?.title || 'Notebook Synthesis & Concept Slide Deck',
+      subtitle: `${files.length} Source Document${files.length !== 1 ? 's' : ''} · ${safeNodes.length} Mapped Concepts`,
+      overview: summary || 'Comprehensive study deck synthesized from your uploaded notebook sources. Deep AI slide generation adds multi-point explanations, key definitions, examples, and speaker notes.',
+      bullet_points: keyThemes?.length
+        ? keyThemes.map(t => `Core Theme: ${t}`)
+        : safeNodes.slice(0, 5).map(n => `${n.title}: ${n.description || 'Core concept from source material.'}`),
+      key_terms: safeNodes.slice(0, 4).map(n => ({
+        term: n.title,
+        definition: n.description || 'Key topic extracted from source.',
+      })),
+      example_or_formula: null,
+      takeaway: `Covers ${safeNodes.length} connected concepts across ${keyThemes?.length || 1} major theme(s).`,
+      speaker_notes: `Start by introducing the overarching topic "${root?.title || 'this deck'}". Outline the key themes before diving into each concept slide.`,
+      sources: files.map(f => f.name).slice(0, 4),
     })
 
-    nodes.forEach((n, idx) => {
+    safeNodes.forEach((n, idx) => {
+      const children = childMap.get(n.id) || []
+      const related = safeEdges
+        .filter(e => e.source === n.id || e.target === n.id)
+        .map(e => {
+          const otherId = e.source === n.id ? e.target : e.source
+          const other = nodeMap.get(otherId)
+          return other ? { label: e.label || 'relates to', node: other } : null
+        })
+        .filter(Boolean)
+        .slice(0, 4)
+
+      const bullets = []
+      children.slice(0, 5).forEach(c => {
+        bullets.push(`${c.title}: ${c.description || 'Sub-concept covered in source document.'}`)
+      })
+      if (bullets.length < 3) {
+        related.forEach(r => {
+          if (bullets.length < 5) {
+            bullets.push(`${r.label} → ${r.node.title}: ${r.node.description || 'Connected concept in knowledge map.'}`)
+          }
+        })
+      }
+      if (!bullets.length) {
+        bullets.push(n.description || 'Key concept synthesized across uploaded materials.')
+      }
+
       list.push({
-        type: 'concept',
+        slide_number: idx + 2,
+        slide_type: 'concept',
+        badge: (n.type || n.category || 'CORE CONCEPT').toUpperCase(),
         title: n.title,
-        category: n.category || 'Core Concept',
-        description: n.description || 'Key topic synthesized across notebook materials.',
-        importance: n.importance || 4,
+        subtitle: n.parent_id && nodeMap.get(n.parent_id) ? `Section: ${nodeMap.get(n.parent_id).title}` : (n.category || 'Core Concept'),
+        overview: n.description || 'Key topic synthesized across notebook materials.',
+        bullet_points: bullets,
+        key_terms: (children.length ? children : related.map(r => r.node)).slice(0, 3).map(item => ({
+          term: item.title,
+          definition: item.description || 'Related concept from source.',
+        })),
+        example_or_formula: null,
+        takeaway: `Understand how "${n.title}" connects to ${children.length ? `${children.length} sub-topic(s)` : 'related concepts'} in the overall framework.`,
+        speaker_notes: `Explain "${n.title}" in depth: ${n.description || ''} Highlight its connections to ${related.map(r => r.node.title).join(', ') || 'the rest of the document'}.`,
         sources: n.sources || [],
-        slideNum: idx + 1
       })
     })
 
     list.push({
-      type: 'summary',
-      title: 'Key Takeaways & Summary',
-      summary: summary,
-      keyThemes: keyThemes,
-      totalConcepts: nodes.length
+      slide_number: list.length + 1,
+      slide_type: 'summary',
+      badge: 'SUMMARY',
+      title: 'Key Takeaways & Revision Summary',
+      subtitle: `${safeNodes.length} Concepts Reviewed`,
+      overview: summary || 'Summary wrap-up covering all key themes and core concepts extracted from your sources.',
+      bullet_points: keyThemes?.length
+        ? keyThemes.map(t => `Master "${t}" and its supporting sub-concepts before review.`)
+        : safeNodes.slice(0, 5).map(n => `Recap: ${n.title} — ${n.description || 'Key concept.'}`),
+      key_terms: safeNodes.slice(0, 4).map(n => ({
+        term: n.title,
+        definition: n.description || 'Core concept.',
+      })),
+      example_or_formula: null,
+      takeaway: 'Use Flashcards & Quiz tabs to reinforce active recall of every term in this deck.',
+      speaker_notes: 'Conclude by summarizing the primary themes and checking how each concept links back to the main subject.',
+      sources: files.map(f => f.name).slice(0, 4),
     })
 
     return list
-  }, [nodes, summary, keyThemes, files])
+  }, [nodes, edges, summary, keyThemes, files])
 
-  const current = slides[slide] || slides[0]
+  const generateDeepDeck = useCallback(async () => {
+    if (!nodes?.length && !sourceCtx) return
+    setGenerating(true)
+    setGenErr(null)
+    try {
+      const data = await generateNotebookSlides(sourceCtx, nodes, summary, keyThemes)
+      if (setAiDeck) setAiDeck(data)
+      setSlide(0)
+    } catch (err) {
+      setGenErr(err.response?.data?.detail || err.message || 'Could not generate deep slides — showing structured concept deck.')
+    } finally {
+      setGenerating(false)
+    }
+  }, [sourceCtx, nodes, summary, keyThemes, setAiDeck])
+
+  // Auto-generate deep AI slides once when opening Slide Deck tab
+  useEffect(() => {
+    if (!aiDeck && !generating && !genErr && (nodes?.length > 0 || sourceCtx)) {
+      generateDeepDeck()
+    }
+  }, [aiDeck, generating, genErr, nodes, sourceCtx, generateDeepDeck])
+
+  const slides = aiDeck?.slides?.length ? aiDeck.slides : instantSlides
+  const current = slides[Math.min(slide, slides.length - 1)] || slides[0]
+
+  // Keyboard navigation (ArrowLeft / ArrowRight)
+  useEffect(() => {
+    const onKey = e => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return
+      if (e.key === 'ArrowRight') setSlide(s => Math.min(slides.length - 1, s + 1))
+      if (e.key === 'ArrowLeft') setSlide(s => Math.max(0, s - 1))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [slides.length])
+
+  const copyCurrentSlide = async () => {
+    if (!current) return
+    const text = [
+      `# ${current.title}`,
+      current.subtitle ? `*${current.subtitle}*` : '',
+      current.overview ? `\n${current.overview}` : '',
+      current.bullet_points?.length ? `\nKey Points:\n${current.bullet_points.map(b => `- ${b}`).join('\n')}` : '',
+      current.key_terms?.length ? `\nKey Terms:\n${current.key_terms.map(k => `- ${k.term}: ${k.definition}`).join('\n')}` : '',
+      current.example_or_formula ? `\nExample / Formula:\n${current.example_or_formula}` : '',
+      current.takeaway ? `\nTakeaway: ${current.takeaway}` : '',
+      current.speaker_notes ? `\nSpeaker Notes: ${current.speaker_notes}` : '',
+    ].filter(Boolean).join('\n')
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1800)
+  }
+
+  const badgeColor = (badge = '') => {
+    const b = badge.toUpperCase()
+    if (b.includes('SUMMARY') || b.includes('TAKEAWAY')) return { color: '#34d399', bg: 'rgba(16,185,129,0.14)', border: 'rgba(16,185,129,0.35)' }
+    if (b.includes('APP') || b.includes('EXAMPLE')) return { color: '#f472b6', bg: 'rgba(236,72,153,0.14)', border: 'rgba(236,72,153,0.35)' }
+    if (b.includes('OVERVIEW') || b.includes('FOUND')) return { color: '#a78bfa', bg: 'rgba(124,58,237,0.18)', border: 'rgba(124,58,237,0.4)' }
+    return { color: '#38bdf8', bg: 'rgba(0,212,255,0.14)', border: 'rgba(0,212,255,0.35)' }
+  }
+
+  const bStyle = badgeColor(current?.badge)
 
   return (
-    <div style={{ padding: '16px 12px', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', background: 'radial-gradient(circle at 50% 30%, rgba(124,58,237,0.1) 0%, rgba(4,8,16,0.95) 100%)', color: 'white', overflowY: 'auto' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+    <div style={{ padding: '14px 12px', height: '100%', display: 'flex', flexDirection: 'column', background: 'radial-gradient(circle at 50% 25%, rgba(124,58,237,0.12) 0%, rgba(4,8,16,0.96) 100%)', color: 'white', overflowY: 'auto', gap: 12 }}>
+      {/* Top Toolbar */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span style={{ padding: '3px 10px', borderRadius: 99, fontSize: 11, background: 'rgba(0,212,255,0.15)', color: '#00d4ff', border: '1px solid rgba(0,212,255,0.3)', fontFamily: 'Outfit', fontWeight: 700 }}>
             📊 SLIDE DECK VIEW
           </span>
-          <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)', fontFamily: 'Outfit' }}>
+          <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)', fontFamily: 'Outfit' }}>
             Slide {slide + 1} of {slides.length}
           </span>
+          {aiDeck ? (
+            <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 10, background: 'rgba(16,185,129,0.15)', color: '#34d399', border: '1px solid rgba(16,185,129,0.3)', fontFamily: 'Outfit', fontWeight: 600 }}>
+              ✦ AI Deep Deck
+            </span>
+          ) : generating ? (
+            <span style={{ padding: '2px 8px', borderRadius: 99, fontSize: 10, background: 'rgba(124,58,237,0.2)', color: '#c4b5fd', border: '1px solid rgba(124,58,237,0.35)', fontFamily: 'Outfit', fontWeight: 600 }}>
+              Generating rich content…
+            </span>
+          ) : null}
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button onClick={() => setSlide(s => Math.max(0, s - 1))} disabled={slide === 0}
-            style={{ padding: '6px 14px', borderRadius: 8, background: slide === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,212,255,0.15)', border: '1px solid rgba(0,212,255,0.3)', color: slide === 0 ? 'rgba(255,255,255,0.2)' : '#00d4ff', cursor: slide === 0 ? 'not-allowed' : 'pointer', fontFamily: 'Outfit', fontWeight: 700 }}>
+
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={generateDeepDeck}
+            disabled={generating}
+            style={{ padding: '5px 11px', borderRadius: 8, background: 'rgba(124,58,237,0.18)', border: '1px solid rgba(124,58,237,0.35)', color: '#c4b5fd', cursor: generating ? 'wait' : 'pointer', fontFamily: 'Outfit', fontSize: 11.5, fontWeight: 600 }}
+          >
+            {generating ? '⏳ Expanding…' : '↻ Regenerate Deck'}
+          </button>
+          <button
+            type="button"
+            onClick={copyCurrentSlide}
+            style={{ padding: '5px 11px', borderRadius: 8, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', color: 'rgba(255,255,255,0.85)', cursor: 'pointer', fontFamily: 'Outfit', fontSize: 11.5, fontWeight: 600 }}
+          >
+            {copied ? '✓ Copied' : 'Copy Slide'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSlide(s => Math.max(0, s - 1))}
+            disabled={slide === 0}
+            style={{ padding: '5px 12px', borderRadius: 8, background: slide === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,212,255,0.15)', border: '1px solid rgba(0,212,255,0.3)', color: slide === 0 ? 'rgba(255,255,255,0.2)' : '#00d4ff', cursor: slide === 0 ? 'not-allowed' : 'pointer', fontFamily: 'Outfit', fontSize: 12, fontWeight: 700 }}
+          >
             ← Prev
           </button>
-          <button onClick={() => setSlide(s => Math.min(slides.length - 1, s + 1))} disabled={slide === slides.length - 1}
-            style={{ padding: '6px 14px', borderRadius: 8, background: slide === slides.length - 1 ? 'rgba(255,255,255,0.04)' : 'linear-gradient(135deg,#00d4ff,#7c3aed)', border: 'none', color: slide === slides.length - 1 ? 'rgba(255,255,255,0.2)' : 'white', cursor: slide === slides.length - 1 ? 'not-allowed' : 'pointer', fontFamily: 'Outfit', fontWeight: 700 }}>
+          <button
+            type="button"
+            onClick={() => setSlide(s => Math.min(slides.length - 1, s + 1))}
+            disabled={slide === slides.length - 1}
+            style={{ padding: '5px 12px', borderRadius: 8, background: slide === slides.length - 1 ? 'rgba(255,255,255,0.04)' : 'linear-gradient(135deg,#00d4ff,#7c3aed)', border: 'none', color: slide === slides.length - 1 ? 'rgba(255,255,255,0.2)' : 'white', cursor: slide === slides.length - 1 ? 'not-allowed' : 'pointer', fontFamily: 'Outfit', fontSize: 12, fontWeight: 700 }}
+          >
             Next →
           </button>
         </div>
       </div>
 
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', position: 'relative' }}>
+      {genErr && (
+        <div style={{ padding: '7px 12px', borderRadius: 10, background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.28)', fontSize: 11.5, color: '#fcd34d', fontFamily: 'Outfit' }}>
+          ⚠ {genErr}
+        </div>
+      )}
+
+      {/* Rich Slide Card */}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
         <AnimatePresence mode="wait">
-          <motion.div key={slide} initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.04 }} transition={{ duration: 0.3 }}
-            style={{ width: '100%', maxWidth: 780, minHeight: 280, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(0,212,255,0.2)', borderRadius: 20, padding: '20px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', boxShadow: '0 20px 60px rgba(0,0,0,0.6)', backdropFilter: 'blur(16px)' }}>
-            
-            {current.type === 'title' && (
-              <div style={{ textAlign: 'center', margin: 'auto' }}>
-                <span style={{ padding: '4px 14px', borderRadius: 99, fontSize: 12, background: 'rgba(124,58,237,0.2)', color: '#a78bfa', border: '1px solid rgba(124,58,237,0.4)', fontFamily: 'Outfit', fontWeight: 700 }}>{current.subtitle}</span>
-                <h1 style={{ fontFamily: 'Outfit', fontWeight: 900, fontSize: 24, marginTop: 14, marginBottom: 10, background: 'linear-gradient(135deg,#00d4ff,#7c3aed,#ec4899)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>{current.title}</h1>
-                <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, maxWidth: 600, margin: '0 auto', lineHeight: 1.6 }}>{current.summary}</p>
+          <motion.div
+            key={`${aiDeck ? 'ai' : 'inst'}-${slide}`}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.22 }}
+            style={{
+              width: '100%',
+              maxWidth: 880,
+              background: 'linear-gradient(160deg, rgba(15,23,42,0.92), rgba(7,12,24,0.96))',
+              border: '1px solid rgba(0,212,255,0.22)',
+              borderRadius: 20,
+              padding: '20px 18px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+              boxShadow: '0 20px 60px rgba(0,0,0,0.65)',
+              backdropFilter: 'blur(16px)',
+            }}
+          >
+            {/* Header Row */}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                <span style={{ padding: '3px 10px', borderRadius: 99, fontSize: 10.5, background: bStyle.bg, color: bStyle.color, border: `1px solid ${bStyle.border}`, fontFamily: 'Outfit', fontWeight: 700, letterSpacing: '0.06em' }}>
+                  {current.badge || 'CORE CONCEPT'}
+                </span>
+                {current.subtitle && (
+                  <span style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.48)', fontFamily: 'Outfit' }}>
+                    {current.subtitle}
+                  </span>
+                )}
+              </div>
+
+              <h2 style={{
+                fontFamily: 'Outfit',
+                fontWeight: 900,
+                fontSize: current.slide_type === 'title' ? 'clamp(22px, 4vw, 30px)' : 'clamp(19px, 3vw, 25px)',
+                lineHeight: 1.25,
+                background: current.slide_type === 'title' ? 'linear-gradient(135deg,#00d4ff,#a78bfa,#ec4899)' : 'none',
+                WebkitBackgroundClip: current.slide_type === 'title' ? 'text' : 'unset',
+                WebkitTextFillColor: current.slide_type === 'title' ? 'transparent' : '#ffffff',
+                color: '#ffffff',
+              }}>
+                {current.title}
+              </h2>
+            </div>
+
+            {/* Detailed Overview */}
+            {current.overview && (
+              <div style={{ background: 'rgba(255,255,255,0.035)', borderRadius: 12, padding: '12px 14px', borderLeft: `3px solid ${bStyle.color}` }}>
+                <p style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.88)', lineHeight: 1.65, fontFamily: 'Inter' }}>
+                  {current.overview}
+                </p>
               </div>
             )}
 
-            {current.type === 'concept' && (
+            {/* Key Points Bullets */}
+            {current.bullet_points?.length > 0 && (
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 6 }}>
-                  <span style={{ padding: '3px 10px', borderRadius: 99, fontSize: 11, background: 'rgba(0,212,255,0.15)', color: '#00d4ff', border: '1px solid rgba(0,212,255,0.3)', fontFamily: 'Outfit', fontWeight: 700 }}>{current.category}</span>
-                  <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)', fontFamily: 'Outfit' }}>Importance: {'★'.repeat(current.importance)}</span>
-                </div>
-                <h2 style={{ fontFamily: 'Outfit', fontWeight: 800, fontSize: 20, color: 'white', marginBottom: 12 }}>{current.title}</h2>
-                <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 12, padding: 14, border: '1px solid rgba(255,255,255,0.08)' }}>
-                  <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.85)', lineHeight: 1.65, fontFamily: 'Inter' }}>{current.description}</p>
-                </div>
-              </div>
-            )}
-
-            {current.type === 'summary' && (
-              <div>
-                <h2 style={{ fontFamily: 'Outfit', fontWeight: 800, fontSize: 20, color: '#34d399', marginBottom: 10 }}>Summary &amp; Key Themes</h2>
-                <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.8)', lineHeight: 1.6, marginBottom: 14 }}>{current.summary}</p>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {current.keyThemes?.map((t, i) => (
-                    <span key={i} style={{ padding: '4px 10px', borderRadius: 99, fontSize: 11, background: 'rgba(52,211,153,0.12)', color: '#34d399', border: '1px solid rgba(52,211,153,0.3)', fontFamily: 'Outfit', fontWeight: 600 }}>✦ {t}</span>
+                <p style={{ fontSize: 10.5, fontFamily: 'Outfit', fontWeight: 700, color: '#7dd3fc', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
+                  Key Points &amp; Details
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {current.bullet_points.map((pt, i) => (
+                    <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '9px 12px', borderRadius: 10, background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                      <span style={{ width: 20, height: 20, borderRadius: 6, background: 'rgba(0,212,255,0.16)', color: '#38bdf8', fontSize: 10.5, fontWeight: 700, fontFamily: 'JetBrains Mono, monospace', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 1 }}>
+                        {i + 1}
+                      </span>
+                      <p style={{ fontSize: 13, color: 'rgba(255,255,255,0.84)', lineHeight: 1.55, fontFamily: 'Inter', margin: 0 }}>
+                        {pt}
+                      </p>
+                    </div>
                   ))}
                 </div>
               </div>
             )}
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 12, width: '100%', marginTop: 16 }}>
-              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', fontFamily: 'Outfit' }}>MINDX Nexus Slide Deck Generator</span>
-              <span style={{ fontSize: 11, color: 'rgba(0,212,255,0.6)', fontFamily: 'Outfit', fontWeight: 600 }}>{slide + 1} / {slides.length}</span>
+            {/* Key Terms & Definitions Grid */}
+            {current.key_terms?.length > 0 && (
+              <div>
+                <p style={{ fontSize: 10.5, fontFamily: 'Outfit', fontWeight: 700, color: '#c4b5fd', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
+                  Key Terms &amp; Definitions
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {current.key_terms.map((kt, i) => (
+                    <div key={i} style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(124,58,237,0.09)', border: '1px solid rgba(124,58,237,0.25)' }}>
+                      <p style={{ fontSize: 12, fontWeight: 700, color: '#ddd6fe', fontFamily: 'Outfit', marginBottom: 3 }}>{kt.term}</p>
+                      <p style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.72)', lineHeight: 1.5, fontFamily: 'Inter', margin: 0 }}>{kt.definition}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Example / Formula Callout */}
+            {current.example_or_formula && (
+              <div style={{ padding: '11px 14px', borderRadius: 12, background: 'rgba(236,72,153,0.08)', border: '1px solid rgba(236,72,153,0.26)' }}>
+                <p style={{ fontSize: 10.5, fontFamily: 'Outfit', fontWeight: 700, color: '#f9a8d4', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>
+                  Example / Formula / Application
+                </p>
+                <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.88)', lineHeight: 1.55, fontFamily: 'JetBrains Mono, Inter, monospace', whiteSpace: 'pre-wrap', margin: 0 }}>
+                  {current.example_or_formula}
+                </p>
+              </div>
+            )}
+
+            {/* Core Takeaway Bar */}
+            {current.takeaway && (
+              <div style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.28)', display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                <span style={{ color: '#34d399', fontSize: 13, flexShrink: 0 }}>✦</span>
+                <p style={{ fontSize: 12.5, color: '#a7f3d0', lineHeight: 1.5, fontFamily: 'Outfit', fontWeight: 600, margin: 0 }}>
+                  Takeaway: <span style={{ fontWeight: 400, color: 'rgba(236,253,245,0.9)' }}>{current.takeaway}</span>
+                </p>
+              </div>
+            )}
+
+            {/* Toggleable Speaker Notes */}
+            {current.speaker_notes && (
+              <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => setShowNotes(v => !v)}
+                  style={{ background: 'none', border: 'none', color: '#94a3b8', fontSize: 11.5, fontFamily: 'Outfit', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, padding: 0 }}
+                >
+                  <span>{showNotes ? '▾' : '▸'}</span>
+                  <span>Speaker &amp; Exam Notes</span>
+                </button>
+                {showNotes && (
+                  <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.72)', lineHeight: 1.6, fontFamily: 'Inter', marginTop: 8, padding: '10px 12px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                    {current.speaker_notes}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Footer */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 10 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <span style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.35)', fontFamily: 'Outfit' }}>
+                  {aiDeck?.deck_title || 'MINDX Nexus Slide Deck'}
+                </span>
+                {current.sources?.slice(0, 2).map((src, i) => (
+                  <span key={i} style={{ fontSize: 10, padding: '1px 7px', borderRadius: 99, background: 'rgba(255,255,255,0.05)', color: 'rgba(255,255,255,0.5)', fontFamily: 'Outfit' }}>
+                    📄 {src}
+                  </span>
+                ))}
+              </div>
+              <span style={{ fontSize: 11, color: 'rgba(0,212,255,0.75)', fontFamily: 'JetBrains Mono, monospace', fontWeight: 700 }}>
+                {slide + 1} / {slides.length}
+              </span>
             </div>
           </motion.div>
         </AnimatePresence>
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 12 }}>
-        {slides.map((_, i) => (
-          <button key={i} onClick={() => setSlide(i)}
-            style={{ width: i === slide ? 24 : 8, height: 8, borderRadius: 4, background: i === slide ? '#00d4ff' : 'rgba(255,255,255,0.2)', border: 'none', cursor: 'pointer', transition: 'all 0.2s' }} />
+      {/* Scrollable Slide Jump Strip */}
+      <div className="scrollbar-none" style={{ display: 'flex', justifyContent: 'flex-start', gap: 6, overflowX: 'auto', paddingBottom: 4, flexShrink: 0 }}>
+        {slides.map((s, i) => (
+          <button
+            key={i}
+            type="button"
+            onClick={() => setSlide(i)}
+            style={{
+              padding: '5px 10px',
+              borderRadius: 8,
+              background: i === slide ? 'rgba(0,212,255,0.2)' : 'rgba(255,255,255,0.04)',
+              border: `1px solid ${i === slide ? 'rgba(0,212,255,0.5)' : 'rgba(255,255,255,0.08)'}`,
+              color: i === slide ? '#7dd3fc' : 'rgba(255,255,255,0.5)',
+              fontSize: 11,
+              fontFamily: 'Outfit',
+              fontWeight: i === slide ? 700 : 500,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+              maxWidth: 165,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {i + 1}. {s.title}
+          </button>
         ))}
       </div>
     </div>
@@ -587,9 +906,10 @@ function NotebookWorkspace({ files, onClose }) {
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [chatMsgs])
 
   const [sourceCtx, setSourceCtx] = useState('')
+  const [aiSlidesDeck, setAiSlidesDeck] = useState(null)
 
   const doBuild = async () => {
-    setBuilding(true); setBuildErr(null); setGraphData(null)
+    setBuilding(true); setBuildErr(null); setGraphData(null); setAiSlidesDeck(null)
     setSelectedNode(null); setAiResponse(null); setChatMsgs([])
     try {
       const d = await buildNotebook(files)
@@ -687,7 +1007,7 @@ function NotebookWorkspace({ files, onClose }) {
 
         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
           {hasGraph && (
-            <button onClick={() => { setGraphData(null); setSelectedNode(null); setAiResponse(null); setChatMsgs([]) }}
+            <button onClick={() => { setGraphData(null); setAiSlidesDeck(null); setSelectedNode(null); setAiResponse(null); setChatMsgs([]) }}
               style={{ padding: '4px 10px', borderRadius: 7, fontSize: 11, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.4)', fontFamily: 'Outfit', cursor: 'pointer' }}>
               ↺ Reset
             </button>
@@ -740,7 +1060,18 @@ function NotebookWorkspace({ files, onClose }) {
         </div>
       )}
 
-      {workspaceView === 'slides' && <SlideDeckView nodes={graphData?.nodes} summary={summary} keyThemes={keyThemes} files={files} />}
+      {workspaceView === 'slides' && (
+        <SlideDeckView
+          nodes={graphData?.nodes}
+          edges={graphData?.edges}
+          summary={summary}
+          keyThemes={keyThemes}
+          files={files}
+          sourceCtx={sourceCtx}
+          aiDeck={aiSlidesDeck}
+          setAiDeck={setAiSlidesDeck}
+        />
+      )}
       {workspaceView === 'report' && <ReportView nodes={graphData?.nodes} summary={summary} keyThemes={keyThemes} files={files} />}
       {workspaceView === 'flashcards' && <FlashcardsView nodes={graphData?.nodes} />}
       {workspaceView === 'quiz' && <QuizView nodes={graphData?.nodes} />}

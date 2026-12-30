@@ -2321,6 +2321,254 @@ Return ONLY valid JSON:
     }
 
 
+# ── Notebook Rich Slide Deck Generator ──────────────────────────
+NOTEBOOK_SLIDES_SYSTEM = """You are an expert university professor and presentation designer.
+Transform the uploaded document source text and extracted concept hierarchy into a RICH, COMPREHENSIVE, presentation-ready Slide Deck (8 to 12 slides).
+
+CRITICAL QUALITY RULES:
+- DO NOT write short 1-line filler slides! Every single content slide must be packed with genuine, specific, study-ready knowledge extracted directly from the source document.
+- Each slide MUST contain:
+  - `overview`: A clear, informative 2–4 sentence explanation introducing the topic.
+  - `bullet_points`: 4 to 6 substantive, specific bullet points (each 12–25 words, covering mechanisms, steps, advantages, types, or facts directly from the source).
+  - `key_terms`: 2 to 4 important term-definition pairs from that section.
+  - `example_or_formula`: A concrete real-world example, worked case, algorithm steps, comparison note, or mathematical formula from the source (use null only if truly not applicable).
+  - `takeaway`: A crisp, memorable 1-sentence exam/executive takeaway.
+  - `speaker_notes`: 3–5 sentences of deeper presenter explanation that helps a student/presenter explain this slide confidently.
+- Structure the deck logically:
+  1. Title / Overview Slide
+  2. Foundational Concepts / Core Principles (multiple slides)
+  3. Methods / Architecture / Algorithms / Mechanisms (multiple slides)
+  4. Applications, Case Studies, Advantages & Challenges
+  5. Final Summary & Exam / Revision Takeaways Slide
+
+Return ONLY valid JSON matching this exact structure:
+{
+  "deck_title": "Clear Overarching Presentation Title",
+  "subtitle": "Concise subtitle describing scope and key topics",
+  "slides": [
+    {
+      "slide_number": 1,
+      "slide_type": "title|concept|comparison|application|summary",
+      "badge": "OVERVIEW|FOUNDATION|CORE CONCEPT|DEEP DIVE|METHODOLOGY|APPLICATION|SUMMARY",
+      "title": "Descriptive Slide Title",
+      "subtitle": "Short context line",
+      "overview": "Detailed 2-4 sentence explanation grounded in the source text.",
+      "bullet_points": [
+        "Specific substantive point 1 with concrete detail from the source.",
+        "Specific substantive point 2...",
+        "Specific substantive point 3...",
+        "Specific substantive point 4..."
+      ],
+      "key_terms": [
+        {"term": "Key Term 1", "definition": "Clear concise definition."},
+        {"term": "Key Term 2", "definition": "Clear concise definition."}
+      ],
+      "example_or_formula": "Concrete example, formula, pseudocode, or scenario (or null)",
+      "takeaway": "Crisp 1-sentence core takeaway.",
+      "speaker_notes": "Detailed 3-5 sentence speaker narration explaining nuances and why this matters.",
+      "sources": ["filename.pdf"]
+    }
+  ]
+}"""
+
+
+def _fallback_generate_slides(source_context: str, nodes: list, summary: str, key_themes: list) -> dict:
+    """Build rich structured slides from extracted nodes & source text paragraphs when live AI is unavailable."""
+    safe_nodes = [n for n in (nodes or []) if isinstance(n, dict)]
+    root = next((n for n in safe_nodes if n.get("is_root") or n.get("id") == "root"), safe_nodes[0] if safe_nodes else None)
+    deck_title = (root.get("title") if root else None) or "Comprehensive Study Slide Deck"
+
+    # Extract meaningful paragraphs/sentences from source_context to enrich slides
+    ctx_sentences = []
+    if source_context:
+        cleaned = re.sub(r"SOURCE FILE:.*", "", source_context)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        raw_parts = re.split(r"(?<=[.!?])\s+", cleaned)
+        ctx_sentences = [p.strip() for p in raw_parts if 35 <= len(p.strip()) <= 240]
+
+    # Map parent_id -> children
+    child_map = {}
+    for n in safe_nodes:
+        pid = n.get("parent_id")
+        if pid:
+            child_map.setdefault(pid, []).append(n)
+
+    slides = []
+    # Slide 1: Title Slide
+    slides.append({
+        "slide_number": 1,
+        "slide_type": "title",
+        "badge": "OVERVIEW",
+        "title": deck_title,
+        "subtitle": f"{len(safe_nodes)} Mapped Concepts · {len(key_themes or [])} Core Themes",
+        "overview": summary or f"Comprehensive presentation synthesized from your uploaded materials covering {deck_title} and its major sub-topics, definitions, and practical applications.",
+        "bullet_points": [f"Core theme: {t}" for t in (key_themes or [])[:5]] or [
+            "Structured breakdown of primary concepts and definitions.",
+            "Hierarchical relationship mapping from fundamentals to applications.",
+            "Key takeaways and revision highlights for rapid mastery.",
+        ],
+        "key_terms": [
+            {"term": (n.get("title") or "Concept"), "definition": (n.get("description") or "Core topic from source.")}
+            for n in safe_nodes[:3]
+        ],
+        "example_or_formula": None,
+        "takeaway": f"Master the {len(safe_nodes)} connected concepts under {deck_title} starting from core definitions to applied workflows.",
+        "speaker_notes": f"Welcome to this presentation on {deck_title}. We will move systematically through each major topic extracted from your source documents, highlighting definitions, relationships, and practical takeaways.",
+        "sources": list({s for n in safe_nodes for s in (n.get("sources") or [])})[:4],
+    })
+
+    # Concept slides built from nodes + child subtopics + matching source sentences
+    content_nodes = [n for n in safe_nodes if n is not root][:10]
+    for idx, n in enumerate(content_nodes, start=2):
+        title = str(n.get("title") or f"Topic {idx}")
+        desc = str(n.get("description") or f"Detailed exploration of {title} based on uploaded study material.")
+        children = child_map.get(n.get("id"), [])
+
+        # Find source sentences mentioning any key word from the node title
+        keywords = [w.lower() for w in re.findall(r"[A-Za-z]{4,}", title)][:4]
+        matched_sents = []
+        for s in ctx_sentences:
+            sl = s.lower()
+            if any(k in sl for k in keywords) and s not in matched_sents:
+                matched_sents.append(s)
+            if len(matched_sents) >= 4:
+                break
+
+        bullets = []
+        for c in children[:4]:
+            cdesc = str(c.get("description") or "").strip()
+            bullets.append(f"{c.get('title')}: {cdesc}" if cdesc else f"Includes sub-concept: {c.get('title')}")
+        for s in matched_sents:
+            if len(bullets) >= 5:
+                break
+            bullets.append(s)
+        if not bullets:
+            bullets = [
+                desc,
+                f"Plays a key role in understanding {deck_title}.",
+                "Review related connected nodes in the Concept Graph for full context.",
+            ]
+
+        key_terms = [
+            {"term": str(c.get("title")), "definition": str(c.get("description") or "Sub-topic from source material.")}
+            for c in children[:3]
+        ] or [{"term": title, "definition": desc}]
+
+        slides.append({
+            "slide_number": idx,
+            "slide_type": "concept",
+            "badge": str(n.get("type") or n.get("category") or "CORE CONCEPT").upper(),
+            "title": title,
+            "subtitle": f"Part of {deck_title}",
+            "overview": desc + (f" {matched_sents[0]}" if matched_sents and matched_sents[0] not in desc else ""),
+            "bullet_points": bullets[:6],
+            "key_terms": key_terms,
+            "example_or_formula": matched_sents[-1] if len(matched_sents) >= 2 else None,
+            "takeaway": f"{title} connects directly to the core framework of {deck_title}.",
+            "speaker_notes": f"In this slide, focus on {title}. {desc} Walk through each bullet point and highlight how the related sub-concepts reinforce this topic.",
+            "sources": [str(s) for s in (n.get("sources") or [])][:3],
+        })
+
+    # Final Summary Slide
+    slides.append({
+        "slide_number": len(slides) + 1,
+        "slide_type": "summary",
+        "badge": "SUMMARY",
+        "title": "Key Takeaways & Revision Summary",
+        "subtitle": f"Complete recap of {deck_title}",
+        "overview": summary or f"A concise wrap-up of all core principles covered across {len(content_nodes)} concept slides.",
+        "bullet_points": [f"Review {n.get('title')}: {n.get('description') or 'Core concept'}" for n in content_nodes[:5]],
+        "key_terms": [
+            {"term": t, "definition": f"Major theme identified across your uploaded documents."}
+            for t in (key_themes or [])[:4]
+        ],
+        "example_or_formula": None,
+        "takeaway": "Combine these takeaways with the Flashcards and Quiz tabs to lock in retention.",
+        "speaker_notes": "Close by summarizing the key themes, revisiting the foundational definitions, and answering any questions about how the sub-topics connect together.",
+        "sources": list({s for n in safe_nodes for s in (n.get("sources") or [])})[:4],
+    })
+
+    return {
+        "deck_title": deck_title,
+        "subtitle": f"Synthesized from {len(safe_nodes)} concepts & uploaded source text",
+        "slides": slides,
+        "total_slides": len(slides),
+    }
+
+
+async def notebook_generate_slides(
+    source_context: str = "",
+    nodes: Optional[list] = None,
+    summary: str = "",
+    key_themes: Optional[list] = None,
+) -> dict:
+    """Generate a rich, detailed multi-slide presentation deck grounded in uploaded notebook sources."""
+    safe_nodes = nodes or []
+    safe_themes = key_themes or []
+
+    nodes_outline = "\n".join(
+        f"- [{n.get('type', 'concept')}] {n.get('title', '')}: {n.get('description', '')}"
+        for n in safe_nodes[:25]
+        if isinstance(n, dict)
+    )
+
+    prompt = (
+        f"{NOTEBOOK_SLIDES_SYSTEM}\n\n"
+        f"DOCUMENT SUMMARY:\n{summary or '(derive from source text)'}\n\n"
+        f"KEY THEMES:\n{', '.join(str(t) for t in safe_themes) or '(derive from source text)'}\n\n"
+        f"EXTRACTED CONCEPT OUTLINE:\n{nodes_outline or '(none)'}\n\n"
+        f"UPLOADED SOURCE DOCUMENT TEXT:\n{(source_context or '')[:32000]}"
+    )
+
+    try:
+        response = await asyncio.wait_for(
+            asyncio.to_thread(_generate_with_fallback, prompt, 0.25),
+            timeout=45.0,
+        )
+        data = _extract_json(response.text)
+        if isinstance(data, dict) and isinstance(data.get("slides"), list) and len(data["slides"]) >= 2:
+            clean_slides = []
+            for idx, s in enumerate(data["slides"], start=1):
+                if not isinstance(s, dict):
+                    continue
+                terms = []
+                for kt in (s.get("key_terms") or []):
+                    if isinstance(kt, dict) and kt.get("term"):
+                        terms.append({
+                            "term": str(kt.get("term")),
+                            "definition": str(kt.get("definition") or ""),
+                        })
+                try:
+                    s_num = int(s.get("slide_number") or idx)
+                except (TypeError, ValueError):
+                    s_num = idx
+                clean_slides.append({
+                    "slide_number": s_num,
+                    "slide_type": str(s.get("slide_type") or "concept"),
+                    "badge": str(s.get("badge") or "CORE CONCEPT"),
+                    "title": str(s.get("title") or f"Slide {idx}"),
+                    "subtitle": str(s.get("subtitle")) if s.get("subtitle") else None,
+                    "overview": str(s.get("overview") or ""),
+                    "bullet_points": [str(b) for b in (s.get("bullet_points") or []) if str(b).strip()],
+                    "key_terms": terms,
+                    "example_or_formula": str(s.get("example_or_formula")) if s.get("example_or_formula") else None,
+                    "takeaway": str(s.get("takeaway")) if s.get("takeaway") else None,
+                    "speaker_notes": str(s.get("speaker_notes")) if s.get("speaker_notes") else None,
+                    "sources": [str(src) for src in (s.get("sources") or [])],
+                })
+            if clean_slides:
+                return {
+                    "deck_title": str(data.get("deck_title") or "Presentation Slide Deck"),
+                    "subtitle": str(data.get("subtitle")) if data.get("subtitle") else None,
+                    "slides": clean_slides,
+                    "total_slides": len(clean_slides),
+                }
+    except Exception as e:
+        print(f"[Notebook Slides] Gemini call failed, using rich fallback: {e}")
+
+    return _fallback_generate_slides(source_context, safe_nodes, summary, safe_themes)
+
+
 # ── GitHub Repository Analysis ──────────────────────────────────
 GITHUB_ANALYSIS_SYSTEM = """You are MINDX Nexus GitHub Repository Analyst — an elite software architect and codebase auditor.
 Analyze the provided public GitHub repository files, directory tree, configuration, dependencies, and README.

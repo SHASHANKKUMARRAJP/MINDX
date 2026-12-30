@@ -2,10 +2,21 @@
 Nexus Notebook — FastAPI Router
 Endpoints: /notebook/build, /notebook/action, /notebook/chat
 """
+import json
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from typing import List, Optional
-from services.gemini_service import notebook_extract_graph, notebook_ai_action, notebook_chat
-from schemas.models import NotebookBuildResponse, NotebookActionResponse, NotebookChatResponse
+from services.gemini_service import (
+    notebook_extract_graph,
+    notebook_ai_action,
+    notebook_chat,
+    notebook_generate_slides,
+)
+from schemas.models import (
+    NotebookBuildResponse,
+    NotebookActionResponse,
+    NotebookChatResponse,
+    NotebookSlidesResponse,
+)
 
 router = APIRouter()
 
@@ -233,4 +244,42 @@ async def notebook_chat_endpoint(
         raise
     except Exception as e:
         print(f"[Notebook Chat Error] {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/notebook/slides", response_model=NotebookSlidesResponse)
+async def notebook_slides_endpoint(
+    source_context: Optional[str] = Form(""),
+    nodes_json: Optional[str] = Form("[]"),
+    summary: Optional[str] = Form(""),
+    key_themes_json: Optional[str] = Form("[]"),
+):
+    """
+    Generate a rich, detailed presentation slide deck grounded in uploaded notebook sources.
+    """
+    try:
+        try:
+            parsed_nodes = json.loads(nodes_json) if nodes_json else []
+            if not isinstance(parsed_nodes, list):
+                parsed_nodes = []
+        except (ValueError, TypeError):
+            parsed_nodes = []
+
+        try:
+            parsed_themes = json.loads(key_themes_json) if key_themes_json else []
+            if not isinstance(parsed_themes, list):
+                parsed_themes = []
+        except (ValueError, TypeError):
+            parsed_themes = []
+
+        result = await notebook_generate_slides(
+            source_context=source_context or "",
+            nodes=parsed_nodes,
+            summary=summary or "",
+            key_themes=parsed_themes,
+        )
+        return result
+
+    except Exception as e:
+        print(f"[Notebook Slides Error] {e}")
         raise HTTPException(status_code=500, detail=str(e))

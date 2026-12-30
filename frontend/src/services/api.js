@@ -448,6 +448,19 @@ export const notebookChat = async (message, sourceContext) => {
   }
 }
 
+export const generateNotebookSlides = async (sourceContext = '', nodes = [], summary = '', keyThemes = []) => {
+  const form = new FormData()
+  form.append('source_context', sourceContext || '')
+  form.append('nodes_json', JSON.stringify(nodes || []))
+  form.append('summary', summary || '')
+  form.append('key_themes_json', JSON.stringify(keyThemes || []))
+  const { data } = await api.post('/notebook/slides', form)
+  if (!data || !Array.isArray(data.slides) || !data.slides.length) {
+    throw new Error('Invalid slide deck response from backend')
+  }
+  return data
+}
+
 // ── GitHub Repository Analysis ──────────────────────────────────
 export const analyzeGithubRepo = async (repoUrl) => {
   const form = new FormData()

@@ -212,6 +212,33 @@ class NotebookChatResponse(BaseModel):
     follow_up_questions: List[str]
 
 
+class SlideKeyTerm(BaseModel):
+    term: str
+    definition: str
+
+
+class NotebookSlide(BaseModel):
+    slide_number: int
+    slide_type: str = "concept"     # title | concept | comparison | application | summary
+    badge: Optional[str] = "CORE CONCEPT"
+    title: str
+    subtitle: Optional[str] = None
+    overview: str
+    bullet_points: List[str] = []
+    key_terms: List[SlideKeyTerm] = []
+    example_or_formula: Optional[str] = None
+    takeaway: Optional[str] = None
+    speaker_notes: Optional[str] = None
+    sources: List[str] = []
+
+
+class NotebookSlidesResponse(BaseModel):
+    deck_title: str
+    subtitle: Optional[str] = None
+    slides: List[NotebookSlide]
+    total_slides: int
+
+
 # ── GitHub Repository Analysis ──────────────────────────────────
 class GithubImportantFile(BaseModel):
     path: str
