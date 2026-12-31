@@ -70,7 +70,7 @@ const MODULE_SHOWCASE = [
     badge: 'Knowledge Core',
     badgeColor: '#818cf8',
     icon: '⬡',
-    image: '/images/app-builder.jpg',
+    image: '/images/nexus-workspace.jpg',
     fallbackImage: 'https://images.unsplash.com/photo-1639322537228-f710d846310a?auto=format&fit=crop&w=1200&q=80',
     desc: 'Turn dense PDFs, study notes, or public GitHub repos into an interactive Mindmap Tree, deep Slide Deck, active-recall Flashcards, and scenario-based Pro Quizzes.',
     features: [
