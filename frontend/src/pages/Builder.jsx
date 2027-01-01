@@ -89,36 +89,72 @@ const withSandboxGuard = (html) => {
 (function(){
   if(window.__mindxSandboxGuard) return;
   window.__mindxSandboxGuard = true;
-  document.addEventListener('click', function(e){
-    var a = e.target && e.target.closest ? e.target.closest('a') : null;
-    if(!a) return;
-    var href = (a.getAttribute('href') || '').trim();
-    if(!href || href === '#' || href.startsWith('#') || !/^https?:\\/\\//i.test(href)){
-      e.preventDefault();
-      var slug = href.replace(/^#/, '').replace(/^\\//, '').replace(/\\.html?$/i, '').toLowerCase();
-      if(!slug){
-        slug = (a.textContent || '').trim().toLowerCase().split(/\\s+/)[0].replace(/[^a-z0-9]/g, '');
+  function jumpToSlug(slug){
+    if(!slug) return;
+    var target = document.getElementById(slug)
+      || document.querySelector('[id*="' + slug + '"]')
+      || document.querySelector('[data-page*="' + slug + '"]')
+      || document.querySelector('[data-section*="' + slug + '"]')
+      || document.querySelector('[data-tab*="' + slug + '"]');
+    if(!target){
+      var hs = document.querySelectorAll('section, main > div, h1, h2, h3');
+      for(var i=0;i<hs.length;i++){
+        if((hs[i].textContent||'').toLowerCase().indexOf(slug) !== -1){
+          target = hs[i].closest ? (hs[i].closest('section') || hs[i]) : hs[i];
+          break;
+        }
       }
-      if(slug){
-        var target = document.getElementById(slug)
-          || document.querySelector('[id*="' + slug + '"]')
-          || document.querySelector('[data-page*="' + slug + '"]')
-          || document.querySelector('[data-section*="' + slug + '"]');
-        if(!target){
-          var hs = document.querySelectorAll('section, main > div, h1, h2, h3');
-          for(var i=0;i<hs.length;i++){
-            if((hs[i].textContent||'').toLowerCase().indexOf(slug) !== -1){ target = hs[i]; break; }
+    }
+    if(target){
+      var parent = target.parentElement;
+      if(parent){
+        var sibs = parent.children;
+        var hasHiddenSib = false;
+        for(var j=0;j<sibs.length;j++){
+          if(sibs[j] !== target && ((sibs[j].classList && sibs[j].classList.contains('hidden')) || (sibs[j].style && sibs[j].style.display === 'none'))){
+            hasHiddenSib = true; break;
           }
         }
-        if(target){
-          if(target.classList && target.classList.contains('hidden')) target.classList.remove('hidden');
-          if(target.style && target.style.display === 'none') target.style.display = 'block';
-          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if(hasHiddenSib){
+          for(var k=0;k<sibs.length;k++){
+            if(sibs[k] !== target && (sibs[k].tagName === target.tagName || sibs[k].hasAttribute('data-page') || sibs[k].hasAttribute('data-section'))){
+              if(sibs[k].classList) sibs[k].classList.add('hidden');
+            }
+          }
         }
       }
-    } else {
-      a.setAttribute('target', '_blank');
-      a.setAttribute('rel', 'noopener noreferrer');
+      if(target.classList) target.classList.remove('hidden');
+      if(target.style && target.style.display === 'none') target.style.display = 'block';
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+  document.addEventListener('click', function(e){
+    var a = e.target && e.target.closest ? e.target.closest('a') : null;
+    if(a){
+      var href = (a.getAttribute('href') || '').trim();
+      if(!href || href === '#' || href.startsWith('#') || !/^https?:\\/\\//i.test(href)){
+        e.preventDefault();
+        var slug = href.replace(/^#/, '').replace(/^\\//, '').replace(/\\.html?$/i, '').toLowerCase();
+        if(!slug) slug = (a.textContent || '').trim().toLowerCase().split(/\\s+/)[0].replace(/[^a-z0-9]/g, '');
+        jumpToSlug(slug);
+      } else {
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+      }
+      return;
+    }
+    var btn = e.target && e.target.closest ? e.target.closest('nav button, header button') : null;
+    if(btn && !btn.getAttribute('data-guarded')){
+      var label = (btn.textContent || '').trim().toLowerCase().split(/\\s+/)[0].replace(/[^a-z0-9]/g, '');
+      var navWords = ['home','dashboard','about','products','services','medications','resources','blog','faq','contact','pricing','features','analytics','settings','overview'];
+      if(navWords.indexOf(label) !== -1){
+        setTimeout(function(){
+          var t = document.getElementById(label) || document.querySelector('[id*="' + label + '"], [data-page*="' + label + '"], [data-section*="' + label + '"]');
+          if(t && ((t.classList && t.classList.contains('hidden')) || (t.style && t.style.display === 'none') || window.scrollY < 10)){
+            jumpToSlug(label);
+          }
+        }, 60);
+      }
     }
   }, true);
   document.addEventListener('submit', function(e){

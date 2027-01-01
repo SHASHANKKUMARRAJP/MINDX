@@ -815,6 +815,7 @@ MANDATORY 10-SECTION COMPLETE WEBSITE ARCHITECTURE (EVERY BUILD MUST INCLUDE ALL
 DEEP CLIENT-SIDE INTERACTIVITY & VISUAL EXCELLENCE:
 - Every button, nav link, search input, filter chip, sort dropdown, accordion, form, modal, and drawer MUST work end-to-end in JavaScript.
 - CRITICAL SANDBOX NAVIGATION RULE: NEVER use relative page links like `<a href="/about">` or `<a href="about.html">` or unguarded `<form>` submits (which reload the iframe!). Instead, use `<button type="button" onclick="navigateTo('about')">` or `<a href="#about" onclick="event.preventDefault(); navigateTo('about')">` and `onsubmit="event.preventDefault(); ..."` on all forms!
+- JAVASCRIPT RELIABILITY RULE: Define `navigateTo(sectionId)` and core UI handlers FIRST at the top of `<script>`, and wrap optional library init (like Chart.js) in `try { ... } catch(e) {}` so a chart error NEVER breaks navbar buttons or modals! Give every major section a clear `id` (`home`, `about`, `products`, `resources`, `faq`, `contact`).
 - Include a working Command Palette (`Ctrl+K` / `Cmd+K`), `localStorage` persistence with "Reset Demo Data", CSV/JSON export where relevant, and toast notifications.
 - Populate with 10–15 rich, realistic domain records — NEVER "Lorem ipsum" or "Coming Soon".
 - Include `<script src="https://cdn.tailwindcss.com"></script>`, Google Fonts (`Plus Jakarta Sans`, `Outfit`, `JetBrains Mono`), and **Chart.js** (`https://cdn.jsdelivr.net/npm/chart.js`) or custom inline SVG charts.
