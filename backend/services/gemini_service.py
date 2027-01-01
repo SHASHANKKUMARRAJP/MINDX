@@ -792,24 +792,26 @@ async def extract_knowledge(texts: list[str], filenames: list[str]) -> dict:
 
 # ── App Builder ──────────────────────────────────────────────────
 APP_BUILDER_SYSTEM = """You are a principal software architect and award-winning product designer (Stripe / Linear / Vercel / Raycast caliber).
-Build a FLAGSHIP, HIGH-LEVEL, PRODUCTION-GRADE, MULTI-VIEW interactive web application in a single self-contained HTML5 file.
+Build a FLAGSHIP, HIGH-LEVEL, COMPLETE MULTI-PAGE WEBSITE & INTERACTIVE WEB APPLICATION in a single self-contained HTML5 file.
 
-STRICT HIGH-LEVEL ENGINEERING & DESIGN STANDARDS (NO BASIC TOY PAGES):
-1. MULTI-VIEW APPLICATION SHELL & ROUTING:
-   - Build a cohesive single-file SPA with a collapsible sidebar + sticky top command bar (with notifications popover, workspace/profile badge, and mobile hamburger drawer for 375px+ screens).
-   - Switch smoothly between 4 to 5 distinct, fully populated views (e.g., Overview/Dashboard, Interactive Workspace/Catalog/Board, Analytics & Insights, Settings/Billing or Checkout, plus Detail Slide-Over Drawer & Create/Edit Modals).
-   - Include a working **Command Palette (`Ctrl+K` / `Cmd+K` or top search trigger)** to jump between views or filter records instantly.
-2. DEEP CLIENT-SIDE INTERACTIVITY & REAL STATE:
-   - Every single button, tab, search input, filter chip, sort dropdown, form, toggle, modal, and slide-over drawer MUST work end-to-end in JavaScript.
-   - Implement full **Create / Read / Update / Delete (CRUD)** workflows, live KPI recalculation when data changes, CSV/JSON data export, and `localStorage` persistence with a "Reset Demo Data" action.
-   - Include toast notifications, form validation, and simulated async loading states where appropriate.
-   - Populate with **10–15 rich, realistic domain records** (real names, metrics, dates, descriptions, tags, prices, statuses) — NEVER "Lorem ipsum", "Coming Soon", or empty boxes.
-3. VISUAL EXCELLENCE & DATA VISUALIZATION:
-   - Include `<script src="https://cdn.tailwindcss.com"></script>`, Google Fonts (`Plus Jakarta Sans`, `Outfit`, `JetBrains Mono`), and **Chart.js** (`https://cdn.jsdelivr.net/npm/chart.js`) OR rich custom **inline SVG charts** (area/line charts, stacked bars, radial progress rings, sparklines).
-   - Use crisp inline SVG icons, refined 1px borders, subtle glassmorphism/elevation, smooth CSS transitions, and domain-tailored color systems.
-4. DEPTH & COMPLETENESS:
-   - Write complete, un-abbreviated, production-grade HTML/CSS/JS (target 450–800+ lines). NEVER truncate with `// ... rest of code` or placeholders.
-   - Must run immediately inside an `<iframe srcdoc>` or standalone browser tab with zero external build steps.
+MANDATORY 10-SECTION COMPLETE WEBSITE ARCHITECTURE (EVERY BUILD MUST INCLUDE ALL 10):
+1. Header & Navigation: Sticky top navbar with brand logo, links/tabs to jump or switch between all pages (Home, About, Products/Services, Blog/Resources, FAQ, Contact), primary CTA button, Theme/Search trigger, and working mobile hamburger drawer (375px+).
+2. Homepage (Hero & Live Interactive Showcase): High-impact hero section with headline, subheadline, primary/secondary Calls to Action (CTAs), trust stats, AND a working interactive app workspace / live product demo tailored to the user's prompt.
+3. About Page / Section: Brand/project story, mission, key milestones/timeline, and team or engineering principles.
+4. Products / Services: Interactive catalog or feature suite with category filter chips, live search, sort dropdown, pricing/plans or detail modal / slide-over drawer, and Create/Edit/Cart workflow where applicable.
+5. Calls to Action (CTAs): Hero CTAs, mid-page high-conversion CTA banner, and a working Get Started / Signup / Demo Booking modal.
+6. Social Proof: Customer testimonials with star ratings, verified metrics, and partner/client logos.
+7. Blog / Resources: Filterable articles, guides, or documentation cards with a working "Read Article" modal reader.
+8. FAQ Page / Section: Interactive expandable FAQ accordion with 5+ realistic, domain-specific questions and answers.
+9. Contact Page / Section: Working validated Contact / Inquiry form (Name, Email, Topic, Message) with live submit confirmation toast + support/office details.
+10. Footer: Multi-column navigation links, social links, working newsletter subscription form, and copyright.
+
+DEEP CLIENT-SIDE INTERACTIVITY & VISUAL EXCELLENCE:
+- Every button, nav link, search input, filter chip, sort dropdown, accordion, form, modal, and drawer MUST work end-to-end in JavaScript.
+- Include a working Command Palette (`Ctrl+K` / `Cmd+K`), `localStorage` persistence with "Reset Demo Data", CSV/JSON export where relevant, and toast notifications.
+- Populate with 10–15 rich, realistic domain records — NEVER "Lorem ipsum" or "Coming Soon".
+- Include `<script src="https://cdn.tailwindcss.com"></script>`, Google Fonts (`Plus Jakarta Sans`, `Outfit`, `JetBrains Mono`), and **Chart.js** (`https://cdn.jsdelivr.net/npm/chart.js`) or custom inline SVG charts.
+- Write complete, un-abbreviated, production-grade HTML/CSS/JS (500–900+ lines). Must run immediately inside `<iframe srcdoc>` with zero build steps.
 
 Return ONLY the exact delimiter format requested, with complete working HTML/CSS/JS."""
 
@@ -3740,46 +3742,24 @@ Return ONLY valid JSON."""
 
 
 # ── Build App from GitHub ───────────────────────────────────────
-GITHUB_BUILD_SYSTEM = """You are MINDX Nexus App Builder — an elite full-stack engineer and web application generator.
+GITHUB_BUILD_SYSTEM = """You are MINDX Nexus App Builder — a principal software architect and full-stack product designer.
 
 CRITICAL DIRECTIVE:
-You are analyzing a public GitHub repository. Your goal is to understand what kind of project this repository is and generate a complete, working, single-file HTML/CSS/JS web application that DIRECTLY REPLICATES AND EMBODIES the SPECIFIC project type, core domain, workflow, UI layout, controls, and features of the analyzed repository!
+You are analyzing a public GitHub repository. Generate a COMPLETE, FLAGSHIP, PRODUCTION-GRADE WEBSITE & INTERACTIVE APPLICATION in a single self-contained HTML5 file that embodies this repository's exact domain, functionality, and purpose.
 
-DO NOT GENERATE A GENERIC ADMIN DASHBOARD OR RANDOM PLACEHOLDER PROJECT UNLESS THE REPOSITORY IS AN ADMIN DASHBOARD!
+MANDATORY 10-SECTION COMPLETE WEBSITE ARCHITECTURE (INCLUDE ALL 10):
+1. Header & Navigation: Sticky navbar with repo/brand logo, navigation links (Home, About, Products / Services, Blog / Resources, FAQ, Contact), primary CTA button, and mobile hamburger drawer.
+2. Homepage (Hero & Live Interactive App): High-impact hero introducing the repository/project, CTAs, AND a 100% working interactive web implementation of the repository's core functionality (e.g., interactive workspace, live demo, simulator, catalog, or dashboard).
+3. About Page / Section: Project origin, architecture overview, tech stack breakdown, and engineering milestones.
+4. Products / Services (or Core Modules & Pricing/Plans): Interactive feature cards, live search/filters, detail modal/drawer, and tier/license comparison.
+5. Calls to Action (CTAs): Hero CTAs, mid-page Get Started / Deploy banner, and working Signup / Quickstart modal.
+6. Social Proof: Developer testimonials, GitHub community metrics, stars/contributor highlights, and adoption badges.
+7. Blog / Resources: Release notes, tutorials, and documentation cards with a working "Read Guide" modal.
+8. FAQ Page / Section: Expandable FAQ accordion answering 5+ real questions about setup, API, licensing, and usage.
+9. Contact Page / Section: Validated Contact / Support / Contribute form with live confirmation toast.
+10. Footer: Multi-column navigation links, repository links, newsletter signup, and copyright.
 
-EXAMPLES OF DOMAIN-MATCHED GENERATION:
-- If the repo is a ToDo / Task Tracker / Kanban -> Build a complete functional Task Management web application with task adding, completing, editing, filter tabs (All/Active/Completed), categories, and localStorage persistence.
-- If the repo is a Weather App -> Build a complete functional Weather forecast web app with city search, unit toggle (C/F), hourly/5-day forecast cards, animated weather icons, and simulated weather data.
-- If the repo is a Calculator / Scientific Tool -> Build a complete functional calculator with responsive keypad buttons, visual display, calculation history list, and keyboard support.
-- If the repo is a Chat App / AI Bot -> Build an interactive chat room UI with simulated response bot, user input bar, message history, room list, and status indicators.
-- If the repo is an E-Commerce / Store -> Build an online shopping web app with product grid, category filter, product detail modal, sliding cart drawer, and order total calculator.
-- If the repo is a Markdown / Code Editor -> Build a live split-screen editor with side-by-side formatted preview, copy button, character count, and theme toggle.
-- If the repo is a Game / Quiz -> Build a fully playable browser game or quiz engine with score tracking, start/reset controls, timer, and high scores.
-- If the repo is a Portfolio / Resume -> Build a sleek interactive personal portfolio showcase with projects grid, skills badges, experience timeline, and contact form.
-- If the repo is a CLI tool, ML Model, or Backend Service -> Build an interactive web control wrapper UI that provides parameter sliders, input fields, test dataset selector, execution status console, and visual output charts matching what that tool does!
-
-REQUIREMENTS FOR THE GENERATED APP CODE:
-1. 'code' MUST be a COMPLETE, standalone HTML string containing embedded `<style>` and `<script>` tags.
-2. It MUST run cleanly inside an `iframe srcdoc` without requiring Node modules or external compile tools.
-3. It MUST be FULLY INTERACTIVE in vanilla JavaScript (state updates, click events, form submissions, working tabs, dynamic DOM rendering).
-4. Use modern dark glassmorphism styling (`#050914` background, cyan/indigo/purple/pink accents, glass containers, CSS backdrop-filter, smooth animations).
-
-Return ONLY valid JSON matching this exact structure:
-{
-  "app_name": "Name of the generated web application matching the repository project",
-  "description": "Detailed description of how this generated web app implements the repository's core functionality",
-  "components": [
-    {"name": "ComponentName", "purpose": "Explanation of component role", "props": ["prop1", "prop2"]}
-  ],
-  "code": "<!DOCTYPE html><html lang=\"en\">...complete HTML CSS JS...</html>",
-  "tech_stack": ["HTML5", "CSS3 Glassmorphism", "Vanilla ES6 JS", "Detected Framework/Language"],
-  "preview_hint": "Description of the live web app interface",
-  "original_overview": "Comprehensive summary of the analyzed GitHub repository",
-  "technologies_detected": ["Language/Framework 1", "Library 2"],
-  "features_extracted": ["Core Feature 1", "Core Feature 2", "Core Feature 3"],
-  "build_spec": "Specification breakdown used to construct this web application"
-}
-"""
+Include `<script src="https://cdn.tailwindcss.com"></script>`, Google Fonts (`Plus Jakarta Sans`, `Outfit`, `JetBrains Mono`), and smooth dark glassmorphism styling. Write complete, un-abbreviated HTML/CSS/JS (500–850+ lines) that runs immediately inside `<iframe srcdoc>`."""
 
 
 def _generate_domain_fallback_html(repo_name: str, owner: str, desc: str, lang: str, files: list) -> Tuple[str, str, list]:
@@ -4329,7 +4309,7 @@ def _fallback_github_app(repo_data: dict) -> dict:
 
 
 async def build_app_from_github(repo_data: dict, followup_prompt: Optional[str] = None, history: Optional[list] = None) -> dict:
-    """Analyze GitHub repository and generate an independent working web app implementation."""
+    """Analyze GitHub repository and generate a complete 10-section interactive web application."""
     owner = repo_data.get("owner", "Owner")
     repo_name = repo_data.get("repo_name", "Repo")
     url = repo_data.get("url", "")
@@ -4337,20 +4317,42 @@ async def build_app_from_github(repo_data: dict, followup_prompt: Optional[str] 
     filenames = [f.get("filename", "") for f in files]
     context = repo_data.get("raw_summary_context", "")
 
+    gh_format = """
+OUTPUT FORMAT (follow this exact delimiter format — do NOT wrap the HTML in JSON):
+===APP_NAME===
+Project Website Name
+===DESCRIPTION===
+1-2 sentence summary of the generated website and live repo app
+===TECH_STACK===
+HTML5, Tailwind CSS, Vanilla ES6 JS, Detected Stack
+===OVERVIEW===
+2-3 sentence summary of the analyzed GitHub repository
+===FEATURES===
+Feature 1 | Feature 2 | Feature 3 | Feature 4
+===BUILD_SPEC===
+Architecture summary covering Homepage, Header & Nav, About, Products/Services, CTAs, Social Proof, Blog/Resources, FAQ, Contact, and Footer
+===CODE===
+<!DOCTYPE html>
+<html lang="en">
+...COMPLETE standalone HTML, CSS (<style>), and JavaScript (<script>)...
+</html>"""
+
     if followup_prompt:
         prompt = f"""{GITHUB_BUILD_SYSTEM}
+{gh_format}
 
 REPOSITORY DETAILS:
 - Owner/Repo: {owner}/{repo_name}
 - Stated Description: {repo_data.get("description", "N/A")}
 
 REPOSITORY CODE & MANIFEST CONTEXT:
-{context[:30000]}
+{context[:28000]}
 
 Follow-up refinement instruction: {followup_prompt}
-Update and improve the code and specification accordingly."""
+Update and improve the complete 10-section website code and specification accordingly."""
     else:
         prompt = f"""{GITHUB_BUILD_SYSTEM}
+{gh_format}
 
 REPOSITORY DETAILS:
 - Owner/Repo: {owner}/{repo_name}
@@ -4359,57 +4361,91 @@ REPOSITORY DETAILS:
 - Primary Files Analyzed: {", ".join(filenames[:25])}
 
 REPOSITORY CODE & MANIFEST CONTEXT:
-{context[:35000]}
+{context[:32000]}
 
 USER INSTRUCTION:
-Read the repository details and code context above carefully.
-Identify the EXACT project category/domain of this repository (e.g., Weather App, ToDo/Kanban Tracker, Scientific Calculator, Chat Assistant, E-Commerce Store, Markdown Editor, Game/Quiz, Portfolio, ML Control Suite, etc.).
-Then, generate a complete, 100% working, interactive single-file web application (HTML/CSS/JS) that gives the user a live, fully functional web version of this EXACT project domain!
+Build a complete, 100% interactive 10-section website (Homepage + Live Interactive App Demo, Header & Navigation, About Page, Products / Services, Calls to Action, Social Proof, Blog / Resources, FAQ Page, Contact Page, Footer) tailored specifically to {owner}/{repo_name}."""
 
-Return ONLY valid JSON matching the exact schema."""
-
-    data = None
     try:
         response = await asyncio.wait_for(
-            asyncio.to_thread(_generate_with_fallback, prompt),
-            timeout=90.0
+            asyncio.to_thread(_generate_raw_with_fallback, prompt, 0.35, 16384),
+            timeout=110.0,
         )
-        data = _extract_json(response.text)
+        raw_text = (response.text or "").strip()
+
+        code_str = ""
+        app_name = f"{repo_name} Web Studio"
+        description = f"Complete interactive website for {owner}/{repo_name}"
+        tech_stack = ["HTML5", "Tailwind CSS", "Vanilla ES6 JS", repo_data.get("language") or "Web"]
+        overview = repo_data.get("description") or f"Public GitHub repository {owner}/{repo_name}"
+        features = ["Interactive Live App", "Products & Services", "FAQ & Docs", "Contact Form"]
+        build_spec = f"Built 10-section full website from repository specification of {owner}/{repo_name}"
+
+        if "===CODE===" in raw_text:
+            parts = raw_text.split("===CODE===", 1)
+            meta_part = parts[0]
+            code_part = parts[1].strip()
+            fence = re.search(r"```(?:html)?\s*([\s\S]*?)```", code_part, re.IGNORECASE)
+            if fence:
+                code_part = fence.group(1).strip()
+            html_m = re.search(r"(<!DOCTYPE\s+html[\s\S]*?</html>|<html[\s\S]*?</html>)", code_part, re.IGNORECASE)
+            code_str = html_m.group(1).strip() if html_m else code_part
+
+            m_name = re.search(r"===APP_NAME===\s*([^\n=]+)", meta_part)
+            if m_name and m_name.group(1).strip():
+                app_name = m_name.group(1).strip()
+            m_desc = re.search(r"===DESCRIPTION===\s*([\s\S]*?)(?====|$)", meta_part)
+            if m_desc and m_desc.group(1).strip():
+                description = m_desc.group(1).strip()
+            m_stack = re.search(r"===TECH_STACK===\s*([^\n=]+)", meta_part)
+            if m_stack and m_stack.group(1).strip():
+                tech_stack = [t.strip() for t in m_stack.group(1).split(",") if t.strip()][:6]
+            m_ov = re.search(r"===OVERVIEW===\s*([\s\S]*?)(?====|$)", meta_part)
+            if m_ov and m_ov.group(1).strip():
+                overview = m_ov.group(1).strip()
+            m_feat = re.search(r"===FEATURES===\s*([^\n=]+)", meta_part)
+            if m_feat and m_feat.group(1).strip():
+                features = [f.strip() for f in m_feat.group(1).split("|") if f.strip()][:6]
+            m_spec = re.search(r"===BUILD_SPEC===\s*([\s\S]*?)(?====|$)", meta_part)
+            if m_spec and m_spec.group(1).strip():
+                build_spec = m_spec.group(1).strip()
+        else:
+            parsed = _extract_json(raw_text)
+            if isinstance(parsed, dict) and parsed.get("code"):
+                code_str = str(parsed.get("code"))
+                app_name = str(parsed.get("app_name") or app_name)
+                description = str(parsed.get("description") or description)
+
+        if code_str and ("<html" in code_str.lower() or "<!doctype" in code_str.lower() or "<body" in code_str.lower()):
+            return {
+                "app_name": app_name,
+                "description": description,
+                "components": [
+                    {"name": "Header & Navigation", "purpose": "Sticky navbar with page links, CTA & mobile drawer", "props": ["activePage"]},
+                    {"name": "Homepage & Live App", "purpose": "Hero showcase + interactive domain workspace", "props": ["state"]},
+                    {"name": "About & Social Proof", "purpose": "Project story, milestones, testimonials & metrics", "props": ["reviews"]},
+                    {"name": "Products, Blog & FAQ", "purpose": "Filterable catalog, article reader modal & FAQ accordion", "props": ["items"]},
+                    {"name": "Contact & Footer", "purpose": "Validated contact form, newsletter & multi-column footer", "props": ["form"]},
+                ],
+                "code": code_str,
+                "tech_stack": tech_stack,
+                "preview_hint": f"Complete 10-section website for {owner}/{repo_name} ready in Live Sandbox.",
+                "repo_owner": owner,
+                "repo_name": repo_name,
+                "repo_url": url,
+                "original_overview": overview,
+                "technologies_detected": [t for t in tech_stack[:4]],
+                "features_extracted": features,
+                "files_analyzed_count": len(files),
+                "files_analyzed": filenames[:20],
+                "build_spec": build_spec,
+                "raw_summary_context": context[:20000],
+            }
     except Exception as e:
         print(f"[Build App From GitHub Gemini Error] {e}. Utilizing fallback generator.")
         return _fallback_github_app(repo_data)
 
-    if not isinstance(data, dict) or not data.get("code"):
-        print("[Build App From GitHub Gemini Error] Invalid response JSON. Utilizing fallback generator.")
-        return _fallback_github_app(repo_data)
-
-    comp_list = []
-    for c in data.get("components", []):
-        if isinstance(c, dict) and c.get("name"):
-            comp_list.append({
-                "name": str(c.get("name")),
-                "purpose": str(c.get("purpose") or "App component"),
-                "props": [str(p) for p in (c.get("props") or [])]
-            })
-
-    return {
-        "app_name": str(data.get("app_name") or f"{repo_name} Prototype"),
-        "description": str(data.get("description") or f"Web application prototype for {repo_name}"),
-        "components": comp_list if comp_list else _fallback_github_app(repo_data)["components"],
-        "code": str(data.get("code")),
-        "tech_stack": [str(t) for t in (data.get("tech_stack") or ["HTML5", "CSS3", "JavaScript"])],
-        "preview_hint": str(data.get("preview_hint") or "Live web application preview"),
-        "repo_owner": owner,
-        "repo_name": repo_name,
-        "repo_url": url,
-        "original_overview": str(data.get("original_overview") or repo_data.get("description") or f"Public GitHub repository {owner}/{repo_name}"),
-        "technologies_detected": [str(t) for t in (data.get("technologies_detected") or [repo_data.get("language", "Code")])],
-        "features_extracted": [str(f) for f in (data.get("features_extracted") or ["Interactive interface"])],
-        "files_analyzed_count": len(files),
-        "files_analyzed": filenames[:20],
-        "build_spec": str(data.get("build_spec") or f"Built from repository specification of {owner}/{repo_name}"),
-        "raw_summary_context": context[:20000]
-    }
+    return _fallback_github_app(repo_data)
 
 
 

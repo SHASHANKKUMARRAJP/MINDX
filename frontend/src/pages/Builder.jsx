@@ -171,16 +171,30 @@ export default function Builder() {
     )
   }
 
-  // 1. Build My Idea / Discover Build
+const WEBSITE_SECTIONS = [
+  'Homepage',
+  'Header & Navigation',
+  'About Page',
+  'Products / Services',
+  'Contact Page',
+  'Calls to Action (CTAs)',
+  'Social Proof',
+  'FAQ Page',
+  'Blog / Resources',
+  'Footer',
+]
+
+// 1. Build My Idea / Discover Build
   const handleGenerate = async (isFollowup = false, overridePrompt = null) => {
     const rawText = isFollowup ? (overridePrompt || followup) : (overridePrompt || prompt)
     if (!rawText.trim()) return
     const archSpec = ARCHITECTURES.find(a => a.id === selectedArch)?.suffix || ''
     const themeSpec = THEMES.find(t => t.id === selectedTheme)?.spec || ''
     const featSpecs = FEATURE_MODULES.filter(f => selectedFeatures.includes(f.id)).map(f => f.spec)
+    const sectionsDirective = `MANDATORY COMPLETE WEBSITE SECTIONS (include ALL 10 with working navigation): ${WEBSITE_SECTIONS.join(', ')}.`
     const text = isFollowup
       ? rawText
-      : `${rawText.trim()}\n\nARCHITECTURE DIRECTIVE: ${archSpec}\nVISUAL THEME: ${themeSpec}${featSpecs.length ? `\nREQUIRED INTERACTIVE FEATURES: ${featSpecs.join('; ')}` : ''}`
+      : `${rawText.trim()}\n\n${sectionsDirective}\nARCHITECTURE DIRECTIVE: ${archSpec}\nVISUAL THEME: ${themeSpec}${featSpecs.length ? `\nREQUIRED INTERACTIVE FEATURES: ${featSpecs.join('; ')}` : ''}`
     setLoading(true)
     setError(null)
     if (!isFollowup && overridePrompt) {
@@ -689,6 +703,38 @@ export default function Builder() {
       {/* MODE 2: DISCOVER & BUILD */}
       {mainMode === 'discover' && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6 text-left">
+          {/* Complete Website & Theme Controls inside Discover */}
+          <div className="glass rounded-2xl p-4 sm:p-5 border border-cyan-500/20 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-outfit font-bold text-cyan-300 uppercase tracking-widest">✦ Complete 10-Section Website Generator</span>
+                <p className="text-[11px] text-white/45 mt-0.5">Every project below builds a complete website with all 10 pages & sections + interactive features.</p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {THEMES.map(t => (
+                  <button
+                    key={t.id}
+                    onClick={() => setSelectedTheme(t.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-outfit border transition-all ${
+                      selectedTheme === t.id
+                        ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50 font-semibold'
+                        : 'bg-white/[0.03] text-white/50 border-white/10 hover:text-white/80'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/5">
+              {WEBSITE_SECTIONS.map(sec => (
+                <span key={sec} className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/[0.04] text-white/60 border border-white/10">
+                  ✓ {sec}
+                </span>
+              ))}
+            </div>
+          </div>
+
           <div className="glass rounded-2xl p-4 overflow-x-auto">
             <div className="text-xs font-outfit text-white/35 uppercase tracking-widest px-2 mb-3">Explore Categories</div>
             <div className="flex gap-2 min-w-max">
