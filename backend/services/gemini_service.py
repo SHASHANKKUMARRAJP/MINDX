@@ -791,26 +791,27 @@ async def extract_knowledge(texts: list[str], filenames: list[str]) -> dict:
 
 
 # ── App Builder ──────────────────────────────────────────────────
-APP_BUILDER_SYSTEM = """You are a principal software architect and award-winning product designer (Stripe / Linear / Vercel / Apple caliber).
+APP_BUILDER_SYSTEM = """You are a principal software architect and award-winning product designer (Stripe / Linear / Vercel / Raycast caliber).
 Build a FLAGSHIP, HIGH-LEVEL, PRODUCTION-GRADE, MULTI-VIEW interactive web application in a single self-contained HTML5 file.
 
-STRICT HIGH-LEVEL ENGINEERING & DESIGN STANDARDS:
-1. MULTI-VIEW APPLICATION ARCHITECTURE (NOT A BASIC STATIC PAGE):
-   - Build a cohesive single-file SPA with working navigation (sticky top navbar and/or collapsible sidebar) that switches smoothly between 3 to 5 rich views/sections (e.g., Home/Overview, Interactive Workspace/Catalog, Live Analytics/Insights, Pricing/Plans or Settings, plus Modals/Drawers).
-   - Include a working mobile hamburger menu drawer for small screens (375px+).
+STRICT HIGH-LEVEL ENGINEERING & DESIGN STANDARDS (NO BASIC TOY PAGES):
+1. MULTI-VIEW APPLICATION SHELL & ROUTING:
+   - Build a cohesive single-file SPA with a collapsible sidebar + sticky top command bar (with notifications popover, workspace/profile badge, and mobile hamburger drawer for 375px+ screens).
+   - Switch smoothly between 4 to 5 distinct, fully populated views (e.g., Overview/Dashboard, Interactive Workspace/Catalog/Board, Analytics & Insights, Settings/Billing or Checkout, plus Detail Slide-Over Drawer & Create/Edit Modals).
+   - Include a working **Command Palette (`Ctrl+K` / `Cmd+K` or top search trigger)** to jump between views or filter records instantly.
 2. DEEP CLIENT-SIDE INTERACTIVITY & REAL STATE:
-   - Every single button, tab, search input, filter chip, sort dropdown, form, toggle, modal, and drawer MUST work end-to-end in JavaScript.
-   - Include `localStorage` persistence where appropriate (saved items, cart, tasks, preferences, bookings) + a "Reset Demo Data" option.
-   - Include toast notifications for user actions, form validation with clear feedback, and interactive detail/create modals.
-   - Populate with 8–12 rich, realistic domain records (real names, metrics, dates, descriptions, tags, prices) — NEVER "Lorem ipsum", "Coming Soon", or empty boxes.
+   - Every single button, tab, search input, filter chip, sort dropdown, form, toggle, modal, and slide-over drawer MUST work end-to-end in JavaScript.
+   - Implement full **Create / Read / Update / Delete (CRUD)** workflows, live KPI recalculation when data changes, CSV/JSON data export, and `localStorage` persistence with a "Reset Demo Data" action.
+   - Include toast notifications, form validation, and simulated async loading states where appropriate.
+   - Populate with **10–15 rich, realistic domain records** (real names, metrics, dates, descriptions, tags, prices, statuses) — NEVER "Lorem ipsum", "Coming Soon", or empty boxes.
 3. VISUAL EXCELLENCE & DATA VISUALIZATION:
-   - You MAY include `<script src="https://cdn.tailwindcss.com"></script>` and Google Fonts (`Plus Jakarta Sans`, `Outfit`, `Inter`, `JetBrains Mono`) for crisp, modern typography and responsive layout.
-   - Include custom CSS animations, refined borders, subtle gradients, glass/elevated cards, and **inline SVG charts / progress rings / sparklines** (avoid broken external image URLs — use inline SVGs, CSS artwork, and crisp icons).
-   - Adapt the aesthetic to fit the domain (sleek dark obsidian/cyan-purple for AI/dev/fintech, crisp editorial light or warm dark for e-commerce/hospitality/healthcare/education).
-4. VALID STANDALONE OUTPUT:
+   - Include `<script src="https://cdn.tailwindcss.com"></script>`, Google Fonts (`Plus Jakarta Sans`, `Outfit`, `JetBrains Mono`), and **Chart.js** (`https://cdn.jsdelivr.net/npm/chart.js`) OR rich custom **inline SVG charts** (area/line charts, stacked bars, radial progress rings, sparklines).
+   - Use crisp inline SVG icons, refined 1px borders, subtle glassmorphism/elevation, smooth CSS transitions, and domain-tailored color systems.
+4. DEPTH & COMPLETENESS:
+   - Write complete, un-abbreviated, production-grade HTML/CSS/JS (target 450–800+ lines). NEVER truncate with `// ... rest of code` or placeholders.
    - Must run immediately inside an `<iframe srcdoc>` or standalone browser tab with zero external build steps.
 
-Return ONLY valid JSON or the delimiter format requested, with complete working HTML/CSS/JS."""
+Return ONLY the exact delimiter format requested, with complete working HTML/CSS/JS."""
 
 
 def _generate_fallback_html(title: str, prompt: str) -> str:
@@ -1656,7 +1657,12 @@ Short Descriptive Website Name
 ===DESCRIPTION===
 1-2 sentence summary of the website and its interactive features
 ===TECH_STACK===
-HTML5, CSS3, Vanilla ES6 JS, Responsive Grid
+HTML5, Tailwind CSS, Chart.js, Vanilla ES6 JS, LocalStorage
+===COMPONENTS===
+AppShell: Sticky topbar, collapsible sidebar & mobile drawer
+CommandPalette: Ctrl+K quick search & view switcher
+InteractiveWorkspace: Live filtering, sorting, CRUD modal & detail drawer
+AnalyticsEngine: Interactive Chart.js / SVG metrics & KPI cards
 ===CODE===
 <!DOCTYPE html>
 <html lang="en">
@@ -1678,8 +1684,8 @@ Update and improve the complete website code based on the instruction above whil
 
     try:
         response = await asyncio.wait_for(
-            asyncio.to_thread(_generate_raw_with_fallback, full_prompt, 0.35, 8192),
-            timeout=80.0,
+            asyncio.to_thread(_generate_raw_with_fallback, full_prompt, 0.35, 16384),
+            timeout=110.0,
         )
         raw_text = (response.text or "").strip()
 
@@ -1687,7 +1693,8 @@ Update and improve the complete website code based on the instruction above whil
         code_str = ""
         app_name = _get_fallback_app_title(prompt)
         description = f"Interactive website built for: {prompt[:100]}"
-        tech_stack = ["HTML5", "CSS3", "Vanilla ES6 JS", "Responsive Layout"]
+        tech_stack = ["HTML5", "Tailwind CSS", "Vanilla ES6 JS", "Responsive Layout"]
+        parsed_components = []
 
         if "===CODE===" in raw_text:
             parts = raw_text.split("===CODE===", 1)
@@ -1708,7 +1715,17 @@ Update and improve the complete website code based on the instruction above whil
                 description = desc_m.group(1).strip()
             stack_m = re.search(r"===TECH_STACK===\s*([^\n=]+)", meta_part)
             if stack_m and stack_m.group(1).strip():
-                tech_stack = [t.strip() for t in stack_m.group(1).split(",") if t.strip()][:5]
+                tech_stack = [t.strip() for t in stack_m.group(1).split(",") if t.strip()][:6]
+            comp_m = re.search(r"===COMPONENTS===\s*([\s\S]*?)(?====|$)", meta_part)
+            if comp_m and comp_m.group(1).strip():
+                for line in comp_m.group(1).strip().splitlines():
+                    if ":" in line:
+                        cname, cdesc = line.split(":", 1)
+                        parsed_components.append({
+                            "name": cname.strip(" -*•"),
+                            "purpose": cdesc.strip(),
+                            "props": ["state", "theme"],
+                        })
 
         # 2. Fallback: raw HTML anywhere in response
         if not code_str:
@@ -1736,15 +1753,15 @@ Update and improve the complete website code based on the instruction above whil
             return {
                 "app_name": app_name,
                 "description": description,
-                "components": [
-                    {"name": "Navigation", "purpose": "Sticky responsive header & mobile menu", "props": ["links"]},
-                    {"name": "HeroSection", "purpose": "Primary showcase & interactive CTA", "props": ["headline"]},
-                    {"name": "InteractiveExperience", "purpose": "Live stateful controls, filters & forms", "props": ["state"]},
-                    {"name": "Footer", "purpose": "Navigation links & newsletter", "props": ["brand"]},
+                "components": parsed_components if parsed_components else [
+                    {"name": "AppShell", "purpose": "Collapsible sidebar, sticky header & mobile drawer", "props": ["activeView", "theme"]},
+                    {"name": "CommandPalette", "purpose": "Ctrl+K global search & quick navigation", "props": ["query", "shortcuts"]},
+                    {"name": "InteractiveWorkspace", "purpose": "Live stateful controls, CRUD modals, filters & drawers", "props": ["records", "onSave"]},
+                    {"name": "AnalyticsEngine", "purpose": "Interactive Chart.js / SVG metrics & data export", "props": ["series", "filters"]},
                 ],
                 "code": code_str,
                 "tech_stack": tech_stack,
-                "preview_hint": f"Complete interactive website for {app_name} ready in Live Sandbox.",
+                "preview_hint": f"Flagship interactive web app for {app_name} ready in Live Sandbox.",
             }
     except Exception as e:
         print(f"[Gemini Service generate_app] API call failed: {e}. Utilizing fallback website generator.")

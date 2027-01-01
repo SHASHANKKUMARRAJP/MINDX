@@ -4,20 +4,46 @@ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { generateApp, fetchBuilderSuggestions, buildAppFromGithub, askGithubRepo } from '../services/api'
 
+const THEMES = [
+  { id: 'cyber', label: '🌑 Dark Cyber Glass', spec: 'dark obsidian #050a12 glassmorphism with cyan (#00d4ff) and purple (#7c3aed) neon accents' },
+  { id: 'light', label: '☀️ Clean Light Minimal', spec: 'crisp white/slate light minimalist Apple/Linear style with subtle borders and indigo accents' },
+  { id: 'neon', label: '⚡ Neon SaaS', spec: 'deep midnight #070b18 with electric pink (#ec4899) and cyan gradients' },
+  { id: 'emerald', label: '🌿 Midnight Emerald', spec: 'obsidian slate with emerald (#10b981) and teal accents' },
+]
+
+const FEATURE_MODULES = [
+  { id: 'cmdk', label: '⌘K Command Palette', spec: 'working Ctrl+K / Cmd+K global search & quick-navigation command palette modal' },
+  { id: 'charts', label: '📊 Interactive Charts', spec: 'interactive Chart.js or inline SVG area/bar/donut analytics charts that update with filters' },
+  { id: 'search', label: '🔍 Search, Filter & CRUD', spec: 'real-time search bar, multi-facet filter chips, sorting, Create/Edit modal, and detail slide-over drawer' },
+  { id: 'storage', label: '💾 LocalStorage + Reset', spec: 'persistent localStorage state with Reset Demo Data button' },
+  { id: 'auth', label: '🔐 Auth & Profile Modal', spec: 'working Login / Sign Up modal with user profile state' },
+  { id: 'themeToggle', label: '🌗 Theme Switcher', spec: 'working Dark/Light mode toggle in the navbar' },
+  { id: 'export', label: '📥 Export CSV/JSON', spec: 'working Export Data button downloading CSV or JSON' },
+]
+
+const QUICK_REFINEMENTS = [
+  'Add a Ctrl+K Command Palette modal for instant navigation and search',
+  'Add a live interactive Chart.js analytics view with real-time filter updates',
+  'Add a slide-over Detail Drawer when clicking any item, plus Edit & Delete actions',
+  'Add a working Dark/Light theme toggle and user Account modal in the top bar',
+  'Improve mobile responsiveness with a slide-out hamburger drawer',
+  'Add Export Data (JSON/CSV) and Reset Demo Data buttons',
+]
+
 const ARCHITECTURES = [
-  { id: 'webapp', label: '⚡ Full Interactive Web App', suffix: 'Build as a high-level multi-view interactive web application with navigation tabs, live search & filters, CRUD/create modal, inline SVG analytics chart, toast notifications, and localStorage persistence.' },
-  { id: 'saas', label: '🚀 Flagship SaaS Site', suffix: 'Build as a Stripe/Linear-caliber SaaS website with sticky responsive navbar, hero with interactive live product demo, monthly/annual pricing toggle, customer testimonials, FAQ accordion, and signup modal.' },
-  { id: 'store', label: '🛒 E-Commerce Storefront', suffix: 'Build as a full e-commerce storefront with 8+ realistic products, category filters, live search, sort dropdown, product quick-view modal, and working slide-out shopping cart drawer with quantity controls & checkout.' },
-  { id: 'dashboard', label: '📊 Analytics Dashboard', suffix: 'Build as an executive analytics & management dashboard with sidebar navigation, KPI cards, interactive SVG charts, searchable/sortable data table, detail drawer, and record creation modal.' },
-  { id: 'portfolio', label: '🎨 Portfolio / Agency', suffix: 'Build as a flagship creative portfolio/agency website with filterable case studies, interactive project detail modal, services breakdown, client testimonials, and validated contact/booking form.' },
+  { id: 'webapp', label: '⚡ Flagship Multi-View App', suffix: 'Build as a Linear/Vercel-caliber multi-view web application with collapsible sidebar, sticky topbar, 4-5 switchable views, full CRUD modal + detail slide-over drawer, live Chart.js/SVG analytics, 12+ realistic seeded records, toast notifications, and localStorage persistence.' },
+  { id: 'saas', label: '🚀 Enterprise SaaS Platform', suffix: 'Build as a Stripe/Linear-caliber SaaS platform with sticky responsive navbar, interactive live product sandbox demo, monthly/annual pricing calculator, customer testimonials, FAQ accordion, and signup/onboarding modal.' },
+  { id: 'store', label: '🛒 Full E-Commerce Store', suffix: 'Build as a flagship e-commerce storefront with 12+ realistic products, multi-category filters, price range slider, live search, sort dropdown, product quick-view modal, wishlist, and slide-out shopping cart drawer with promo codes & checkout flow.' },
+  { id: 'dashboard', label: '📊 Executive Analytics OS', suffix: 'Build as an executive analytics & operations workbench with sidebar navigation, KPI sparkline cards, interactive Chart.js visualizations, searchable/sortable data table, detail drawer, CSV export, and record creation modal.' },
+  { id: 'portfolio', label: '🎨 Studio / Agency OS', suffix: 'Build as an award-winning creative studio/portfolio site with filterable case studies, interactive project detail drawer, interactive pricing estimator, client testimonials, and validated booking/contact modal.' },
 ]
 
 const EXAMPLES = [
-  'Build a complete SaaS AI startup website with interactive pricing toggle, live demo, FAQ accordion, and signup modal',
-  'Create a full e-commerce sneaker store with category filters, search, product quick-view, and working shopping cart drawer',
-  'Design a modern restaurant website with filterable menu, cart/order summary, and table reservation form',
-  'Build a personal developer portfolio website with filterable project showcase, skills section, and working contact modal',
-  'Create a full fitness & habit tracker web app with daily checklist, streak progress, and localStorage persistence',
+  'Build an AI Cloud FinOps & GPU Cluster Monitor with live telemetry charts, node inspector drawer, cost alerts, and budget rules CRUD',
+  'Create a full Crypto & Stock Portfolio Terminal with live asset allocation chart, watchlist search, buy/sell order simulator, and localStorage',
+  'Build a Sprint Kanban & Engineering Velocity Studio with drag/move status columns, priority filters, sprint burndown chart, and task modal',
+  'Create a full e-commerce sneaker store with 12+ products, size selector, quick-view modal, wishlist, and working cart checkout drawer',
+  'Design a Telehealth & Doctor Appointment Portal with specialist filters, interactive time-slot booking modal, patient records, and prescriptions',
 ]
 
 const GITHUB_EXAMPLES = [
@@ -59,6 +85,8 @@ const BUILD_FLOW_STEPS = [
 export default function Builder() {
   const [mainMode, setMainMode] = useState('build') // 'build' | 'discover' | 'github'
   const [selectedArch, setSelectedArch] = useState('webapp')
+  const [selectedTheme, setSelectedTheme] = useState('cyber')
+  const [selectedFeatures, setSelectedFeatures] = useState(['cmdk', 'charts', 'search', 'storage'])
   const [prompt, setPrompt] = useState('')
   const [githubUrl, setGithubUrl] = useState('')
   const [followup, setFollowup] = useState('')
@@ -66,9 +94,11 @@ export default function Builder() {
   const [result, setResult] = useState(null)
   const [githubResult, setGithubResult] = useState(null)
   const [error, setError] = useState(null)
-  const [activeTab, setActiveTab] = useState('preview') // 'preview' | 'code' | 'chat'
-  const [previewViewport, setPreviewViewport] = useState('desktop') // 'desktop' | 'mobile'
+  const [activeTab, setActiveTab] = useState('preview') // 'preview' | 'code' | 'arch'
+  const [previewViewport, setPreviewViewport] = useState('desktop') // 'desktop' | 'tablet' | 'mobile'
+  const [iframeKey, setIframeKey] = useState(0)
   const [history, setHistory] = useState([])
+  const [activeVersionIdx, setActiveVersionIdx] = useState(-1)
   const [buildStage, setBuildStage] = useState(1) // 1..6
 
   // Discover state
@@ -135,25 +165,38 @@ export default function Builder() {
     window.open(url, '_blank')
   }
 
+  const toggleFeature = id => {
+    setSelectedFeatures(prev =>
+      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+    )
+  }
+
   // 1. Build My Idea / Discover Build
   const handleGenerate = async (isFollowup = false, overridePrompt = null) => {
-    const rawText = overridePrompt || (isFollowup ? followup : prompt)
+    const rawText = isFollowup ? (overridePrompt || followup) : (overridePrompt || prompt)
     if (!rawText.trim()) return
     const archSpec = ARCHITECTURES.find(a => a.id === selectedArch)?.suffix || ''
+    const themeSpec = THEMES.find(t => t.id === selectedTheme)?.spec || ''
+    const featSpecs = FEATURE_MODULES.filter(f => selectedFeatures.includes(f.id)).map(f => f.spec)
     const text = isFollowup
       ? rawText
-      : `${rawText.trim()}\n\nARCHITECTURE DIRECTIVE: ${archSpec}`
+      : `${rawText.trim()}\n\nARCHITECTURE DIRECTIVE: ${archSpec}\nVISUAL THEME: ${themeSpec}${featSpecs.length ? `\nREQUIRED INTERACTIVE FEATURES: ${featSpecs.join('; ')}` : ''}`
     setLoading(true)
     setError(null)
-    if (overridePrompt) {
+    if (!isFollowup && overridePrompt) {
       setPrompt(overridePrompt)
       setMainMode('build')
     }
     try {
       const data = await generateApp(text, isFollowup && result ? result : null)
       setResult(data)
-      setHistory(prev => [...prev, { prompt: text, result: data }])
-      setFollowup('')
+      setIframeKey(k => k + 1)
+      setHistory(prev => {
+        const next = [...prev, { prompt: rawText.trim(), result: data }]
+        setActiveVersionIdx(next.length - 1)
+        return next
+      })
+      if (isFollowup) setFollowup('')
       setActiveTab('preview')
     } catch (err) {
       setError(err.response?.data?.detail || 'Generation failed. Check your API key.')
@@ -300,26 +343,75 @@ export default function Builder() {
               ))}
             </div>
 
-            {/* Architecture Level Selector */}
-            <div className="mb-4">
-              <span className="text-[11px] font-outfit text-white/40 uppercase tracking-widest block mb-2">
-                Project Architecture Level
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {ARCHITECTURES.map(a => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => setSelectedArch(a.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-outfit transition-all border ${
-                      selectedArch === a.id
-                        ? 'bg-pink-500/20 border-pink-400/50 text-pink-200 font-semibold shadow-sm'
-                        : 'bg-white/[0.03] border-white/10 text-white/55 hover:text-white/85'
-                    }`}
-                  >
-                    {a.label}
-                  </button>
-                ))}
+            {/* Architecture, Theme & Feature Modules Studio Configurator */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-5 p-4 rounded-2xl bg-black/30 border border-white/10">
+              <div>
+                <span className="text-[11px] font-outfit text-white/45 uppercase tracking-widest block mb-2">
+                  1. Architecture Level
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {ARCHITECTURES.map(a => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => setSelectedArch(a.id)}
+                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-outfit transition-all border ${
+                        selectedArch === a.id
+                          ? 'bg-pink-500/20 border-pink-400/50 text-pink-200 font-semibold shadow-sm'
+                          : 'bg-white/[0.03] border-white/10 text-white/55 hover:text-white/85'
+                      }`}
+                    >
+                      {a.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <span className="text-[11px] font-outfit text-white/45 uppercase tracking-widest block mb-2">
+                  2. Visual Design Theme
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {THEMES.map(t => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setSelectedTheme(t.id)}
+                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-outfit transition-all border ${
+                        selectedTheme === t.id
+                          ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200 font-semibold shadow-sm'
+                          : 'bg-white/[0.03] border-white/10 text-white/55 hover:text-white/85'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <span className="text-[11px] font-outfit text-white/45 uppercase tracking-widest block mb-2">
+                  3. Interactive Modules
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {FEATURE_MODULES.map(f => {
+                    const active = selectedFeatures.includes(f.id)
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => toggleFeature(f.id)}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-outfit transition-all border ${
+                          active
+                            ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 font-semibold'
+                            : 'bg-white/[0.03] border-white/10 text-white/50 hover:text-white/85'
+                        }`}
+                      >
+                        {active ? '✓ ' : '+ '}{f.label}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
             </div>
 
@@ -372,28 +464,47 @@ export default function Builder() {
                     </div>
                   </div>
 
-                  {result.components?.length > 0 && (
-                    <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {result.components.map((c, i) => (
-                        <div key={i} className="bg-white/[0.03] rounded-lg p-3 border border-white/[0.05]">
-                          <p className="font-mono text-pink-400 text-xs mb-1">{c.name}</p>
-                          <p className="text-white/45 text-xs font-inter">{c.purpose}</p>
-                        </div>
+                  {/* Version History Pills */}
+                  {history.length > 0 && (
+                    <div className="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-mono text-white/40 uppercase">Versions:</span>
+                      {history.map((hItem, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setResult(hItem.result)
+                            setActiveVersionIdx(idx)
+                            setIframeKey(k => k + 1)
+                          }}
+                          title={hItem.prompt}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-all border ${
+                            activeVersionIdx === idx
+                              ? 'bg-pink-500/25 border-pink-400/60 text-pink-200 font-bold'
+                              : 'bg-white/5 border-white/10 text-white/50 hover:text-white'
+                          }`}
+                        >
+                          v{idx + 1}
+                        </button>
                       ))}
                     </div>
                   )}
                 </div>
 
                 <div className="flex gap-1 glass rounded-xl p-1">
-                  {['preview', 'code'].map(tab => (
+                  {[
+                    { id: 'preview', label: '▶ Live Sandbox' },
+                    { id: 'code', label: '{ } Source Code' },
+                    { id: 'arch', label: '📐 Architecture & Quick Add' },
+                  ].map(tab => (
                     <button
-                      key={tab}
-                      onClick={() => setActiveTab(tab)}
-                      className={`flex-1 py-2 px-4 rounded-lg text-sm font-outfit capitalize transition-all ${
-                        activeTab === tab ? 'bg-white/10 text-white font-medium' : 'text-white/40 hover:text-white/60'
+                      key={tab.id}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-outfit transition-all ${
+                        activeTab === tab.id ? 'bg-white/10 text-white font-semibold' : 'text-white/45 hover:text-white/75'
                       }`}
                     >
-                      {tab === 'preview' ? '▶ Live Preview' : '{ } Source Code'}
+                      {tab.label}
                     </button>
                   ))}
                 </div>
@@ -406,7 +517,7 @@ export default function Builder() {
                         <div className="w-3 h-3 rounded-full bg-yellow-500/60" />
                         <div className="w-3 h-3 rounded-full bg-green-500/60" />
                       </div>
-                      <span className="text-xs text-white/40 font-mono ml-2">preview.html</span>
+                      <span className="text-xs text-white/40 font-mono ml-2">index.html</span>
                       <span className="tag tag-green text-xs ml-auto">Live Sandbox</span>
                       <div className="hidden sm:flex items-center gap-1 bg-white/5 p-0.5 rounded-lg border border-white/10">
                         <button
@@ -418,12 +529,27 @@ export default function Builder() {
                         </button>
                         <button
                           type="button"
+                          onClick={() => setPreviewViewport('tablet')}
+                          className={`px-2 py-1 rounded text-[11px] font-outfit transition-all ${previewViewport === 'tablet' ? 'bg-cyan-500/20 text-cyan-300 font-semibold' : 'text-white/50 hover:text-white'}`}
+                        >
+                          📟 Tablet
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setPreviewViewport('mobile')}
                           className={`px-2 py-1 rounded text-[11px] font-outfit transition-all ${previewViewport === 'mobile' ? 'bg-cyan-500/20 text-cyan-300 font-semibold' : 'text-white/50 hover:text-white'}`}
                         >
                           📱 Mobile
                         </button>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setIframeKey(k => k + 1)}
+                        className="btn-ghost text-xs py-1 px-2.5 flex items-center gap-1 text-white/75"
+                        title="Reload sandbox"
+                      >
+                        ↻
+                      </button>
                       <button
                         onClick={() => openFullscreenPreview(result.code)}
                         className="btn-ghost text-xs py-1 px-2.5 flex items-center gap-1 text-cyan-300"
@@ -435,21 +561,59 @@ export default function Builder() {
                     </div>
                     <div className="w-full bg-[#03060c] flex justify-center">
                       <iframe
+                        key={iframeKey}
                         srcDoc={result.code}
                         title="Generated App Preview"
                         sandbox="allow-scripts allow-modals allow-forms allow-same-origin allow-popups"
                         className="transition-all duration-300"
                         style={{
-                          width: previewViewport === 'mobile' ? '390px' : '100%',
+                          width: previewViewport === 'mobile' ? '390px' : previewViewport === 'tablet' ? '768px' : '100%',
                           maxWidth: '100%',
-                          height: 'min(680px, 76vh)',
+                          height: 'min(700px, 78vh)',
                           minHeight: 420,
-                          border: previewViewport === 'mobile' ? '1px solid rgba(255,255,255,0.14)' : 'none',
-                          borderRadius: previewViewport === 'mobile' ? '14px' : '0',
-                          margin: previewViewport === 'mobile' ? '12px 0' : '0',
+                          border: previewViewport !== 'desktop' ? '1px solid rgba(255,255,255,0.14)' : 'none',
+                          borderRadius: previewViewport !== 'desktop' ? '14px' : '0',
+                          margin: previewViewport !== 'desktop' ? '12px 0' : '0',
                           background: '#050a12',
                         }}
                       />
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'arch' && (
+                  <div className="glass rounded-2xl p-5 border border-white/10 space-y-5">
+                    <div>
+                      <p className="text-xs font-outfit text-white/40 uppercase tracking-widest mb-3">
+                        Generated Components &amp; Modules
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {(result.components || []).map((c, i) => (
+                          <div key={i} className="bg-white/[0.03] rounded-xl p-3.5 border border-white/10">
+                            <p className="font-mono text-pink-400 text-xs font-bold mb-1">{c.name}</p>
+                            <p className="text-white/65 text-xs leading-relaxed">{c.purpose}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="text-xs font-outfit text-cyan-300/80 uppercase tracking-widest mb-2.5">
+                        1-Click Feature Upgrades
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {QUICK_REFINEMENTS.map(ref => (
+                          <button
+                            key={ref}
+                            type="button"
+                            disabled={loading}
+                            onClick={() => handleGenerate(true, ref)}
+                            className="text-xs px-3 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-200 font-outfit transition-all"
+                          >
+                            + {ref}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 )}
