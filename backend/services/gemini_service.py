@@ -819,7 +819,7 @@ DEEP CLIENT-SIDE INTERACTIVITY & VISUAL EXCELLENCE:
 - Include a working Command Palette (`Ctrl+K` / `Cmd+K`), `localStorage` persistence with "Reset Demo Data", CSV/JSON export where relevant, and toast notifications.
 - Populate with 10–15 rich, realistic domain records — NEVER "Lorem ipsum" or "Coming Soon".
 - Include `<script src="https://cdn.tailwindcss.com"></script>`, Google Fonts (`Plus Jakarta Sans`, `Outfit`, `JetBrains Mono`), and **Chart.js** (`https://cdn.jsdelivr.net/npm/chart.js`) or custom inline SVG charts.
-- Write complete, un-abbreviated, production-grade HTML/CSS/JS (concise 350–550 lines using Tailwind utility classes so it never truncates). Must run immediately inside `<iframe srcdoc>` with zero build steps.
+- Write complete, un-abbreviated, production-grade HTML/CSS/JS (concise 300–450 lines: render repeated cards, FAQ items, testimonials, and blog posts from JS arrays with `.map().join('')` instead of duplicating HTML blocks so the script NEVER truncates before `</html>`). Must run immediately inside `<iframe srcdoc>` with zero build steps.
 
 Return ONLY the exact delimiter format requested, with complete working HTML/CSS/JS."""
 
