@@ -23,7 +23,8 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
   const containerRef = useRef(null)
   const canvasRef = useRef(null)
 
-  const [viewMode, setViewMode] = useState('tree') // 'tree' | 'force'
+  const [viewMode, setViewMode] = useState('tree') // 'tree' | 'force' | 'outline'
+  const [searchQuery, setSearchQuery] = useState('')
   const [camera, setCamera] = useState({ x: 0, y: 0, k: 1 })
   const [expandedNodes, setExpandedNodes] = useState(new Set())
   const [isPanning, setIsPanning] = useState(false)
@@ -510,16 +511,57 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
     const availH = Math.max(ch - padY * 2, 120)
 
     const fitK = Math.min(availW / Math.max(b.width, 1), availH / Math.max(b.height, 1), 1.05)
-    const k = Math.max(fitK, 0.35)
-    const cx = (b.minX + b.maxX) / 2
-    const cy = (b.minY + b.maxY) / 2
+    // Never shrink below 72% on initial load so cards stay crisp and readable!
+    const k = Math.max(fitK, 0.72)
+    const rootLayout = treeLayout.layoutNodes.find(n => n.is_root || n.id === 'root') || treeLayout.layoutNodes[0]
+    const cx = fitK < 0.72 && rootLayout ? rootLayout.x + rootLayout.width * 1.15 : (b.minX + b.maxX) / 2
+    const cy = fitK < 0.72 && rootLayout ? rootLayout.y + rootLayout.height / 2 : (b.minY + b.maxY) / 2
 
     setCamera({
       x: Math.round(cw / 2 - cx * k),
       y: Math.round(ch / 2 - cy * k),
       k,
     })
+  }, [viewMode, treeLayout.bounds, treeLayout.layoutNodes])
+
+  const fitAllBounds = useCallback(() => {
+    if (viewMode === 'force') {
+      setCamera({ x: 0, y: 0, k: 0.75 })
+      return
+    }
+    const container = containerRef.current
+    const b = treeLayout.bounds
+    if (!container || !b) return
+    const cw = container.clientWidth || 600
+    const ch = container.clientHeight || 480
+    const k = Math.max(Math.min((cw - 80) / Math.max(b.width, 1), (ch - 110) / Math.max(b.height, 1), 1.05), 0.25)
+    const cx = (b.minX + b.maxX) / 2
+    const cy = (b.minY + b.maxY) / 2
+    setCamera({ x: Math.round(cw / 2 - cx * k), y: Math.round(ch / 2 - cy * k), k })
   }, [viewMode, treeLayout.bounds])
+
+  // Focus smoothly onto a specific node at readable 95% zoom
+  const focusNode = useCallback((nodeId) => {
+    const container = containerRef.current
+    const target = treeLayout.layoutNodes.find(n => n.id === nodeId)
+    if (!container || !target) return
+    const cw = container.clientWidth || 600
+    const ch = container.clientHeight || 480
+    const k = 0.95
+    const cx = target.x + target.width / 2
+    const cy = target.y + target.height / 2
+    setCamera({
+      x: Math.round(cw / 2 - cx * k),
+      y: Math.round(ch / 2 - cy * k),
+      k,
+    })
+  }, [treeLayout.layoutNodes])
+
+  const matchingNodes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return []
+    return nodes.filter(n => (n.title || '').toLowerCase().includes(q) || (n.description || '').toLowerCase().includes(q))
+  }, [nodes, searchQuery])
 
   fitCameraRef.current = fitCamera
 
@@ -884,81 +926,181 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
         }}
       />
 
-      {/* Toolbar Switcher */}
+      {/* Toolbar Switcher + Search */}
       <div
         className="graph-ui-control"
         style={{
           position: 'absolute',
           top: 12,
           left: 12,
+          right: 12,
           zIndex: 25,
           display: 'flex',
-          gap: 4,
-          background: 'rgba(15, 23, 42, 0.9)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          padding: '4px',
-          borderRadius: 10,
-          backdropFilter: 'blur(12px)',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setViewMode('tree')}
-          style={{
-            padding: '5px 10px',
-            borderRadius: 7,
-            border: 'none',
-            background: viewMode === 'tree' ? 'linear-gradient(135deg, #0284c7, #6366f1)' : 'transparent',
-            color: viewMode === 'tree' ? '#ffffff' : '#94a3b8',
-            fontSize: 12,
-            fontFamily: 'Outfit, sans-serif',
-            fontWeight: 600,
-            cursor: 'pointer',
-            transition: 'all 0.2s',
-          }}
-        >
-          🌳 Mindmap Tree
-        </button>
-        <button
-          type="button"
-          onClick={() => setViewMode('force')}
-          style={{
-            padding: '5px 10px',
-            borderRadius: 7,
-            border: 'none',
-            background: viewMode === 'force' ? 'linear-gradient(135deg, #0284c7, #6366f1)' : 'transparent',
-            color: viewMode === 'force' ? '#ffffff' : '#94a3b8',
-            fontSize: 12,
-            fontFamily: 'Outfit, sans-serif',
-            fontWeight: 600,
-            cursor: 'pointer',
-            transition: 'all 0.2s',
-          }}
-        >
-          🕸️ Network Web
-        </button>
-      </div>
-
-      {/* Stats counter */}
-      <div
-        className="hidden sm:flex items-center gap-2"
-        style={{
-          position: 'absolute',
-          top: 12,
-          right: 12,
-          zIndex: 20,
-          background: 'rgba(15, 23, 42, 0.85)',
-          border: '1px solid rgba(255, 255, 255, 0.1)',
-          borderRadius: 10,
-          padding: '5px 12px',
-          color: '#94a3b8',
-          fontSize: 12,
-          fontFamily: 'Outfit, sans-serif',
-          backdropFilter: 'blur(12px)',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
           pointerEvents: 'none',
         }}
       >
-        <span>{nodes.length} Nodes · {edges.length} Edges</span>
+        <div
+          style={{
+            display: 'flex',
+            gap: 4,
+            background: 'rgba(15, 23, 42, 0.92)',
+            border: '1px solid rgba(255, 255, 255, 0.12)',
+            padding: '4px',
+            borderRadius: 10,
+            backdropFilter: 'blur(12px)',
+            pointerEvents: 'auto',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setViewMode('tree')}
+            style={{
+              padding: '5px 10px',
+              borderRadius: 7,
+              border: 'none',
+              background: viewMode === 'tree' ? 'linear-gradient(135deg, #0284c7, #6366f1)' : 'transparent',
+              color: viewMode === 'tree' ? '#ffffff' : '#94a3b8',
+              fontSize: 12,
+              fontFamily: 'Outfit, sans-serif',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            🌳 Tree
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('outline')}
+            style={{
+              padding: '5px 10px',
+              borderRadius: 7,
+              border: 'none',
+              background: viewMode === 'outline' ? 'linear-gradient(135deg, #0284c7, #6366f1)' : 'transparent',
+              color: viewMode === 'outline' ? '#ffffff' : '#94a3b8',
+              fontSize: 12,
+              fontFamily: 'Outfit, sans-serif',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            📑 Outline
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('force')}
+            style={{
+              padding: '5px 10px',
+              borderRadius: 7,
+              border: 'none',
+              background: viewMode === 'force' ? 'linear-gradient(135deg, #0284c7, #6366f1)' : 'transparent',
+              color: viewMode === 'force' ? '#ffffff' : '#94a3b8',
+              fontSize: 12,
+              fontFamily: 'Outfit, sans-serif',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            🕸️ Web
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, pointerEvents: 'auto' }}>
+          <div style={{ position: 'relative' }}>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && matchingNodes.length > 0) {
+                  const hit = matchingNodes[0]
+                  if (onNodeSelect) onNodeSelect(hit)
+                  if (viewMode === 'tree') focusNode(hit.id)
+                }
+              }}
+              placeholder="🔍 Find topic..."
+              style={{
+                width: 155,
+                minHeight: 34,
+                height: 34,
+                padding: '0 10px',
+                borderRadius: 9,
+                background: 'rgba(15, 23, 42, 0.92)',
+                border: '1px solid rgba(255, 255, 255, 0.14)',
+                color: '#f1f5f9',
+                fontSize: 12,
+                fontFamily: 'Inter, sans-serif',
+                outline: 'none',
+              }}
+            />
+            {searchQuery.trim() && matchingNodes.length > 0 && viewMode !== 'outline' && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 38,
+                  right: 0,
+                  width: 220,
+                  maxHeight: 200,
+                  overflowY: 'auto',
+                  background: 'rgba(10, 18, 34, 0.98)',
+                  border: '1px solid rgba(56, 189, 248, 0.35)',
+                  borderRadius: 10,
+                  padding: 4,
+                  zIndex: 40,
+                  boxShadow: '0 12px 30px rgba(0,0,0,0.65)',
+                }}
+              >
+                {matchingNodes.slice(0, 8).map(m => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      if (onNodeSelect) onNodeSelect(m)
+                      if (viewMode === 'tree') focusNode(m.id)
+                      setSearchQuery('')
+                    }}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '6px 8px',
+                      borderRadius: 7,
+                      border: 'none',
+                      background: 'transparent',
+                      color: '#e2e8f0',
+                      fontSize: 12,
+                      fontFamily: 'Outfit, sans-serif',
+                      cursor: 'pointer',
+                      display: 'block',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {m.title}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div
+            className="hidden md:flex items-center gap-2"
+            style={{
+              background: 'rgba(15, 23, 42, 0.9)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              borderRadius: 10,
+              padding: '6px 11px',
+              color: '#94a3b8',
+              fontSize: 11.5,
+              fontFamily: 'Outfit, sans-serif',
+            }}
+          >
+            <span>{nodes.length} Nodes · {edges.length} Edges</span>
+          </div>
+        </div>
       </div>
 
       {/* MODE 1: Mindmap Tree View */}
@@ -1123,6 +1265,79 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
         />
       )}
 
+      {/* MODE 3: Clean Scrollable Hierarchical Outline View (Zero Panning Struggle) */}
+      {viewMode === 'outline' && (
+        <div
+          className="graph-ui-control"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            padding: '64px 16px 68px',
+            overflowY: 'auto',
+            WebkitOverflowScrolling: 'touch',
+            zIndex: 15,
+          }}
+        >
+          <div style={{ maxWidth: 680, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {nodes
+              .filter(n => {
+                const q = searchQuery.trim().toLowerCase()
+                if (!q) return true
+                return (n.title || '').toLowerCase().includes(q) || (n.description || '').toLowerCase().includes(q)
+              })
+              .map(n => {
+                const isSelected = selectedNode && selectedNode.id === n.id
+                const isRoot = n.is_root || n.id === 'root'
+                const parent = n.parent_id ? treeStructure.nodeMap.get(n.parent_id) : null
+                return (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => onNodeSelect && onNodeSelect(n)}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '11px 14px',
+                      marginLeft: isRoot ? 0 : n.parent_id === rootNode?.id ? 12 : 26,
+                      maxWidth: 'calc(100% - 26px)',
+                      borderRadius: 12,
+                      background: isSelected
+                        ? 'rgba(56, 189, 248, 0.16)'
+                        : isRoot
+                          ? 'rgba(99, 102, 241, 0.18)'
+                          : 'rgba(15, 23, 42, 0.85)',
+                      border: `1px solid ${isSelected ? '#38bdf8' : isRoot ? '#818cf8' : 'rgba(255,255,255,0.1)'}`,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <span style={{ fontFamily: 'Outfit, sans-serif', fontWeight: isRoot ? 800 : 600, fontSize: 13.5, color: '#f8fafc' }}>
+                        {isRoot ? '◆ ' : '↳ '}{n.title}
+                      </span>
+                      <span style={{ fontSize: 10, fontFamily: 'JetBrains Mono, monospace', color: '#38bdf8', textTransform: 'uppercase', flexShrink: 0 }}>
+                        {n.type || 'concept'}
+                      </span>
+                    </div>
+                    {parent && !isRoot && (
+                      <span style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.4)', fontFamily: 'Outfit, sans-serif' }}>
+                        Under: {parent.title}
+                      </span>
+                    )}
+                    {n.description && (
+                      <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.7)', fontFamily: 'Inter, sans-serif', lineHeight: 1.45 }}>
+                        {n.description}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+          </div>
+        </div>
+      )}
+
       {/* Subtle pan/zoom hint */}
       <div
         className="graph-ui-control hidden sm:flex"
@@ -1282,7 +1497,7 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
           </button>
           <button
             type="button"
-            onClick={fitCamera}
+            onClick={fitAllBounds}
             style={{
               padding: '0 10px',
               minHeight: 32,
@@ -1298,7 +1513,7 @@ export default function NotebookGraph({ nodes = [], edges = [], selectedNode, on
               whiteSpace: 'nowrap',
             }}
           >
-            ⊞ Fit View
+            ⊞ Fit All
           </button>
         </div>
       </div>

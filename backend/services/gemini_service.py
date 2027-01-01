@@ -632,22 +632,31 @@ def _fallback_extract_knowledge(texts: list[str], filenames: list[str]) -> dict:
         node_ids.add(doc_id)
 
         valid_concepts = []
-        # Scan across the whole document (start, middle, end) so later units/pages are never skipped
-        step = max(1, len(raw_lines) // 160) if len(raw_lines) > 160 else 1
+        # Scan across the whole document (start, middle, end) while filtering out sentence fragments
+        step = max(1, len(raw_lines) // 180) if len(raw_lines) > 180 else 1
         sampled_lines = raw_lines[::step]
+        bad_starts = {"through", "with", "using", "based", "and", "or", "the", "for", "from", "into", "providing", "emphasizing", "focuses", "including", "such", "where", "when", "which"}
         for line in sampled_lines:
             cleaned = _clean_title_string(line)
-            if not (4 <= len(cleaned) <= 68):
+            if not (6 <= len(cleaned) <= 58):
+                continue
+            if cleaned.endswith((",", ";", ":")):
+                continue
+            first_word = cleaned.split()[0].lower() if cleaned.split() else ""
+            if first_word in bad_starts or (cleaned[0].islower() and len(cleaned.split()) <= 3):
+                continue
+            # Prefer real heading/topic phrases (>= 2 words or capitalized technical term)
+            if len(cleaned.split()) == 1 and not cleaned[0].isupper():
                 continue
             if is_junk(cleaned) or cleaned.lower() == main_title.lower():
                 continue
             if cleaned not in valid_concepts:
                 valid_concepts.append(cleaned)
-            if len(valid_concepts) >= 36:
+            if len(valid_concepts) >= 28:
                 break
 
-        # Distribute into Level 1 categories and Level 2 sub-concepts
-        level1_count = min(10, max(4, len(valid_concepts) // 4)) if len(valid_concepts) > 6 else len(valid_concepts)
+        # Keep Level 1 balanced (5-7 main branches) so tree never becomes a giant vertical wall
+        level1_count = min(7, max(4, len(valid_concepts) // 4)) if len(valid_concepts) > 5 else len(valid_concepts)
         level1_nodes = []
 
         for k_idx in range(level1_count):
