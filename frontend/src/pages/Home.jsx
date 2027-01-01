@@ -22,6 +22,18 @@ const MODULES = [
     ]
   },
   {
+    id: 'verify', path: '/verify', icon: '◉',
+    title: 'Project Verify & Mentor',
+    subtitle: 'Build From Scratch · EEE/ECE & App Debugger',
+    desc: 'Upload any hardware circuit or app photo to learn how to build it from scratch or debug issues step by step.',
+    border: 'rgba(16,185,129,0.4)', glow: 'rgba(16,185,129,0.2)', badge: '#10b981',
+    flow: [
+      { step: '01', title: 'Upload Project Photo', desc: 'Snap breadboard, PCB, or software error screen' },
+      { step: '02', title: 'Build or Debug AI', desc: 'Generates BOM & steps from scratch or root-cause fix' },
+      { step: '03', title: 'Live Mentor Chat', desc: 'Ask follow-ups or send updated photos to verify' },
+    ]
+  },
+  {
     id: 'builder', path: '/builder', icon: '◈',
     title: 'AI Web Application Builder',
     subtitle: 'Idea to Sandbox · GitHub Repository Cloner',
@@ -31,18 +43,6 @@ const MODULES = [
       { step: '01', title: 'Select Input Mode', desc: 'Text Prompt, Domain Discover, or GitHub URL' },
       { step: '02', title: 'Code Synthesis', desc: 'Generates standalone HTML, CSS & JavaScript' },
       { step: '03', title: 'Interactive Sandbox', desc: 'Live iframe preview, source code tab & download' },
-    ]
-  },
-  {
-    id: 'verify', path: '/verify', icon: '◉',
-    title: 'Content Verifier',
-    subtitle: 'Truth Engine · Deepfake & Fact Checker',
-    desc: 'Cross-examine media integrity and text claims against ground truth web data with credibility scores.',
-    border: 'rgba(16,185,129,0.4)', glow: 'rgba(16,185,129,0.2)', badge: '#10b981',
-    flow: [
-      { step: '01', title: 'Input Claim or Image', desc: 'Upload media or enter news headline' },
-      { step: '02', title: 'Multi-Pass Verification', desc: 'Visual pixel check + real-time web search' },
-      { step: '03', title: 'Confidence Score', desc: 'Gauge breakdown, red flags, & source links' },
     ]
   },
 ]
@@ -1352,18 +1352,85 @@ function InfographicView({ nodes = [], summary = '', keyThemes = [], files = [] 
   )
 }
 
-function DataTableView({ nodes = [] }) {
+function DataTableView({ nodes = [], edges = [] }) {
   const [filter, setFilter] = useState('')
+  const [sortDir, setSortDir] = useState('desc') // 'desc' | 'asc' | 'none'
+
+  // Compute dynamic 1-5 importance from graph hierarchy, connectivity, and node role
+  const enrichedNodes = useMemo(() => {
+    const safeNodes = Array.isArray(nodes) ? nodes : []
+    const safeEdges = Array.isArray(edges) ? edges : []
+    const root = safeNodes.find(n => n.is_root || n.id === 'root') || safeNodes[0]
+
+    const childCountMap = new Map()
+    safeNodes.forEach(n => {
+      if (n.parent_id) {
+        childCountMap.set(n.parent_id, (childCountMap.get(n.parent_id) || 0) + 1)
+      }
+    })
+
+    const degreeMap = new Map()
+    safeEdges.forEach(e => {
+      degreeMap.set(e.source, (degreeMap.get(e.source) || 0) + 1)
+      degreeMap.set(e.target, (degreeMap.get(e.target) || 0) + 1)
+    })
+
+    return safeNodes.map(n => {
+      const explicit = typeof n.importance === 'number' ? n.importance : null
+      let computed = explicit
+      if (computed === null) {
+        const isRoot = n.is_root || n.id === 'root'
+        const children = childCountMap.get(n.id) || 0
+        const degree = degreeMap.get(n.id) || 0
+        const isLevel1 = root && n.parent_id === root.id
+        const descLen = (n.description || '').trim().length
+
+        if (isRoot) {
+          computed = 5
+        } else if (children >= 4 || degree >= 5) {
+          computed = 5
+        } else if (isLevel1 || n.type === 'topic' || children >= 2 || degree >= 3) {
+          computed = 4
+        } else if (children >= 1 || degree >= 2 || n.type === 'dependency' || descLen >= 55) {
+          computed = 3
+        } else if (descLen >= 20) {
+          computed = 2
+        } else {
+          computed = 1
+        }
+      }
+      computed = Math.min(Math.max(Math.round(computed), 1), 5)
+      const categoryLabel = n.category || (n.type ? n.type.charAt(0).toUpperCase() + n.type.slice(1) : 'Concept')
+      return { ...n, computedImportance: computed, categoryLabel }
+    })
+  }, [nodes, edges])
 
   const filtered = useMemo(() => {
-    if (!filter.trim()) return nodes
-    const q = filter.toLowerCase()
-    return nodes.filter(n => n.title.toLowerCase().includes(q) || (n.category || '').toLowerCase().includes(q) || (n.description || '').toLowerCase().includes(q))
-  }, [nodes, filter])
+    const q = filter.trim().toLowerCase()
+    let list = !q
+      ? enrichedNodes
+      : enrichedNodes.filter(
+          n =>
+            (n.title || '').toLowerCase().includes(q) ||
+            n.categoryLabel.toLowerCase().includes(q) ||
+            (n.description || '').toLowerCase().includes(q)
+        )
+    if (sortDir === 'desc') {
+      list = [...list].sort((a, b) => b.computedImportance - a.computedImportance)
+    } else if (sortDir === 'asc') {
+      list = [...list].sort((a, b) => a.computedImportance - b.computedImportance)
+    }
+    return list
+  }, [enrichedNodes, filter, sortDir])
 
   const exportCSV = () => {
-    const headers = ['Title', 'Category', 'Importance', 'Description']
-    const rows = filtered.map(n => [`"${n.title}"`, `"${n.category || ''}"`, n.importance || 3, `"${(n.description || '').replace(/"/g, '""')}"`])
+    const headers = ['Title', 'Category', 'Importance (1-5)', 'Description']
+    const rows = filtered.map(n => [
+      `"${(n.title || '').replace(/"/g, '""')}"`,
+      `"${n.categoryLabel.replace(/"/g, '""')}"`,
+      n.computedImportance,
+      `"${(n.description || '').replace(/"/g, '""')}"`,
+    ])
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n')
     const encodedUri = encodeURI(csvContent)
     const link = document.createElement('a')
@@ -1376,11 +1443,11 @@ function DataTableView({ nodes = [] }) {
 
   return (
     <div style={{ padding: '16px 12px', overflowY: 'auto', height: '100%', background: '#040810', color: 'white' }}>
-      <div style={{ maxWidth: 900, margin: '0 auto' }}>
+      <div style={{ maxWidth: 920, margin: '0 auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={{ padding: '3px 10px', borderRadius: 99, fontSize: 11, background: 'rgba(59,130,246,0.15)', color: '#60a5fa', border: '1px solid rgba(59,130,246,0.3)', fontFamily: 'Outfit', fontWeight: 700 }}>
-              📋 DATA TABLE
+              📋 DATA TABLE ({filtered.length})
             </span>
             <input type="text" placeholder="Filter concepts..." value={filter} onChange={e => setFilter(e.target.value)}
               style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '6px 12px', color: 'white', fontSize: 12, fontFamily: 'Inter', outline: 'none' }} />
@@ -1392,21 +1459,31 @@ function DataTableView({ nodes = [] }) {
         </div>
 
         <div style={{ border: '1px solid rgba(255,255,255,0.08)', borderRadius: 14, overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-          <table style={{ width: '100%', minWidth: 500, borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' }}>
+          <table style={{ width: '100%', minWidth: 540, borderCollapse: 'collapse', fontSize: 12, textAlign: 'left' }}>
             <thead>
               <tr style={{ background: 'rgba(255,255,255,0.05)', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
                 <th style={{ padding: 10, color: 'rgba(255,255,255,0.6)', fontFamily: 'Outfit' }}>Title</th>
                 <th style={{ padding: 10, color: 'rgba(255,255,255,0.6)', fontFamily: 'Outfit' }}>Category</th>
-                <th style={{ padding: 10, color: 'rgba(255,255,255,0.6)', fontFamily: 'Outfit' }}>Importance</th>
+                <th
+                  onClick={() => setSortDir(s => (s === 'desc' ? 'asc' : s === 'asc' ? 'none' : 'desc'))}
+                  style={{ padding: 10, color: '#fbbf24', fontFamily: 'Outfit', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}
+                  title="Click to sort by importance"
+                >
+                  Importance {sortDir === 'desc' ? '↓' : sortDir === 'asc' ? '↑' : '↕'}
+                </th>
                 <th style={{ padding: 10, color: 'rgba(255,255,255,0.6)', fontFamily: 'Outfit' }}>Description</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((n, i) => (
-                <tr key={i} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                <tr key={n.id || i} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                   <td style={{ padding: 10, fontWeight: 700, color: '#00d4ff', fontFamily: 'Outfit', whiteSpace: 'nowrap' }}>{n.title}</td>
-                  <td style={{ padding: 10, color: '#a78bfa', fontFamily: 'Outfit', whiteSpace: 'nowrap' }}>{n.category || 'General'}</td>
-                  <td style={{ padding: 10, color: '#f59e0b', whiteSpace: 'nowrap' }}>{'★'.repeat(n.importance || 3)}</td>
+                  <td style={{ padding: 10, color: '#a78bfa', fontFamily: 'Outfit', whiteSpace: 'nowrap' }}>{n.categoryLabel}</td>
+                  <td style={{ padding: 10, whiteSpace: 'nowrap', fontFamily: 'JetBrains Mono, monospace' }}>
+                    <span style={{ color: '#f59e0b' }}>{'★'.repeat(n.computedImportance)}</span>
+                    <span style={{ color: 'rgba(255,255,255,0.18)' }}>{'★'.repeat(5 - n.computedImportance)}</span>
+                    <span style={{ color: 'rgba(255,255,255,0.45)', fontSize: 10.5, marginLeft: 6 }}>{n.computedImportance}/5</span>
+                  </td>
                   <td style={{ padding: 10, color: 'rgba(255,255,255,0.75)', lineHeight: 1.5, fontFamily: 'Inter', minWidth: 200 }}>{n.description}</td>
                 </tr>
               ))}
@@ -1631,7 +1708,7 @@ function NotebookWorkspace({ files, onClose }) {
         />
       )}
       {workspaceView === 'infographic' && <InfographicView nodes={graphData?.nodes} summary={summary} keyThemes={keyThemes} files={files} />}
-      {workspaceView === 'table' && <DataTableView nodes={graphData?.nodes} />}
+      {workspaceView === 'table' && <DataTableView nodes={graphData?.nodes} edges={graphData?.edges} />}
 
       {workspaceView === 'graph' && (
         <div className="flex flex-col flex-1 overflow-hidden min-h-0">

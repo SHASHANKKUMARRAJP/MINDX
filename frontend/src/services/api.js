@@ -280,6 +280,50 @@ export const verifyContent = async (file = null, textContent = '', mode = 'proje
       /arduino|esp32|esp8266|stm32|raspberry|circuit|breadboard|pcb|solder|led|motor|relay|sensor|voltage|resistor|eee|ece|wire|pin|multimeter|battery|solar/.test(txt)
     )
 
+    if (mode === 'build') {
+      return {
+        mode: 'build',
+        connection_error: connErr,
+        project_type: isHardware ? 'hardware' : 'software',
+        domain: isHardware ? 'EEE / ECE Hardware Build' : 'Software / App Build',
+        project_title: isHardware ? 'Build Hardware Project From Scratch' : 'Build Application From Scratch',
+        health_score: 90,
+        verdict: 'Offline Blueprint — Connect backend for photo-specific BOM & wiring',
+        summary: 'Could not reach the backend API for live photo inspection. Follow this structured build-from-scratch sequence.',
+        architecture_overview: isHardware
+          ? 'Power Stage (regulated 5V/3.3V/12V + Common GND) → Input Sensors → Microcontroller / Logic → Output Load (Relay/Motor/Display).'
+          : 'Frontend UI (Components + State) → Backend API (Validation + Logic) → Storage / Deployment.',
+        detected_components: isHardware ? ['Power Supply', 'Controller / MCU', 'Sensors', 'Output Load'] : ['Frontend UI', 'REST API', 'Database'],
+        bom_or_prerequisites: isHardware
+          ? ['Regulated Power Supply (5V / 12V)', 'Microcontroller (Arduino Uno / ESP32)', 'Breadboard + Jumper Wires', 'Sensors, Resistors (220Ω–10kΩ) & Multimeter']
+          : ['Node.js 18+ & npm', 'Python 3.10+ & FastAPI', 'Git & .env config'],
+        issues: [],
+        guided_steps: isHardware
+          ? [
+              { step_number: 1, title: 'Build & test the power stage first', instruction: 'Connect your supply/battery to your regulator or charge controller and measure DC voltage before wiring the MCU.', expected_result: 'Stable rated DC voltage with zero shorts.' },
+              { step_number: 2, title: 'Wire the Common Ground (GND) bus', instruction: 'Connect all module negative (−) / GND pins to one shared breadboard ground rail.', expected_result: '0Ω continuity across all GND pins.', code_or_wiring: 'Supply (-) ── Breadboard GND ── MCU GND ── Sensor/Relay GND' },
+              { step_number: 3, title: 'Connect sensors & test readings', instruction: 'Wire sensor VCC/GND/signal pins and verify live values on Serial Monitor.', expected_result: 'Clean, responsive sensor readings.' },
+              { step_number: 4, title: 'Integrate output load & final test', instruction: 'Connect relays/motors/LEDs (with flyback diode for coils) and test full automation.', expected_result: 'Load triggers reliably without MCU resets.' },
+            ]
+          : [
+              { step_number: 1, title: 'Scaffold frontend & backend folders', instruction: 'Initialize React/Vite frontend and FastAPI backend with `.env` files.', expected_result: 'Both local dev servers boot cleanly.' },
+              { step_number: 2, title: 'Implement API endpoints & schemas', instruction: 'Define Pydantic models and REST endpoints.', expected_result: 'Endpoints return HTTP 200 JSON.' },
+              { step_number: 3, title: 'Connect UI components & test', instruction: 'Wire API calls, loading states, and responsive mobile layout.', expected_result: 'End-to-end flow works smoothly.' },
+            ],
+        fix_snippet: isHardware
+          ? '1. Power Rail -> Verify 3.3V / 5V / 12V\n2. Common GND -> Tie ALL grounds together\n3. Sensors    -> Verify via Serial Monitor\n4. Output     -> Driver/Relay + Flyback Diode'
+          : 'npm install && npm run dev\npython -m uvicorn main:app --reload --port 8000',
+        fix_snippet_label: isHardware ? 'Master Build Sequence' : 'Starter Commands',
+        verification_checks: ['All stages tested individually before full integration.'],
+        safety_warning: isHardware ? 'Always disconnect power before rewiring or soldering.' : null,
+        follow_up_questions: ['Give me the exact wiring table', 'Write the starter code for this project'],
+        consistency_score: 0.9,
+        context_score: 0.85,
+        indicators: [{ label: 'Connection Status', status: 'warning', detail: connErr }],
+        disclaimer: 'AI-assisted engineering guide.',
+      }
+    }
+
     if (isHardware) {
       return {
         mode: 'project',

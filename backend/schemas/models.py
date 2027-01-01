@@ -140,13 +140,15 @@ class VerifyResponse(BaseModel):
     verdict: str
     disclaimer: str
 
-    # Project Diagnostics & Guided Problem-Solving fields
-    mode: str = "project"            # project | authenticity
+    # Project Diagnostics & Guided Problem-Solving / Build-From-Scratch fields
+    mode: str = "project"            # project | build | authenticity
     project_type: Optional[str] = None        # hardware | software | hybrid
     domain: Optional[str] = None              # e.g. "EEE / Power Electronics", "ECE / Embedded Systems", "Web App"
     project_title: Optional[str] = None
     health_score: Optional[int] = None        # 0 – 100
     detected_components: List[str] = []       # components, ICs, sensors, frameworks, libraries
+    bom_or_prerequisites: List[str] = []      # Bill of Materials with ratings OR software prerequisites/packages
+    architecture_overview: Optional[str] = None  # How the system works end-to-end
     root_cause: Optional[str] = None
     issues: List[ProjectIssue] = []
     guided_steps: List[GuidedStep] = []

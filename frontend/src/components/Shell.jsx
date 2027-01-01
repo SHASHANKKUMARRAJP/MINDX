@@ -5,8 +5,8 @@ const NAV = [
   { to: '/', label: 'Overview', icon: '✦' },
   { to: '/home', label: 'Workspace', icon: '⬡' },
   { to: '/reality', label: 'Reality', icon: '◎' },
-  { to: '/builder', label: 'Builder', icon: '◈' },
   { to: '/verify', label: 'Verify', icon: '◉' },
+  { to: '/builder', label: 'Builder', icon: '◈' },
 ]
 
 export default function Shell({ children }) {

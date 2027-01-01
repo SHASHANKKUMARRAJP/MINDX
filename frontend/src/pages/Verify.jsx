@@ -4,13 +4,20 @@ import { useDropzone } from 'react-dropzone'
 import { verifyContent, verifyGuideChat } from '../services/api'
 
 const MODES = [
-  { id: 'auto', mode: 'project', domain: 'auto', icon: '✦', label: 'Auto-Detect' },
-  { id: 'hardware', mode: 'project', domain: 'hardware', icon: '⚡', label: 'Hardware (EEE/ECE)' },
-  { id: 'software', mode: 'project', domain: 'software', icon: '💻', label: 'Software / App' },
+  { id: 'build', mode: 'build', domain: 'auto', icon: '📐', label: 'Build From Scratch' },
+  { id: 'auto', mode: 'project', domain: 'auto', icon: '✦', label: 'Debug (Auto)' },
+  { id: 'hardware', mode: 'project', domain: 'hardware', icon: '⚡', label: 'Hardware Debug' },
+  { id: 'software', mode: 'project', domain: 'software', icon: '💻', label: 'Software Debug' },
   { id: 'authenticity', mode: 'authenticity', domain: 'auto', icon: '🛡️', label: 'Authenticity' },
 ]
 
 const SYMPTOM_CHIPS = {
+  build: [
+    'Teach me step by step from scratch',
+    'Give me full BOM & pinout wiring',
+    'Include Arduino / ESP32 starter code',
+    'Explain working principle for viva',
+  ],
   auto: [
     'Circuit not powering on',
     'Sensor reading 0 / wrong value',
@@ -73,7 +80,7 @@ const healthColor = (score = 0) => {
 }
 
 export default function Verify() {
-  const [selectedMode, setSelectedMode] = useState('auto')
+  const [selectedMode, setSelectedMode] = useState('build')
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState(null)
   const [imageDimensions, setImageDimensions] = useState(null)
@@ -432,7 +439,11 @@ export default function Verify() {
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <label className="text-xs font-outfit text-white/50 uppercase tracking-wider block">
-                {isAuthenticity ? 'Text or context to check (optional)' : 'Describe your problem / symptom'}
+                {isAuthenticity
+                  ? 'Text or context to check (optional)'
+                  : selectedMode === 'build'
+                    ? 'Build goal or specific questions (optional)'
+                    : 'Describe your problem / symptom'}
               </label>
               {textContent && (
                 <button
@@ -450,11 +461,13 @@ export default function Verify() {
               placeholder={
                 isAuthenticity
                   ? 'Paste captions, claims, or context to check...'
-                  : selectedMode === 'hardware'
-                    ? 'e.g. "ESP32 ultrasonic sensor shows 0cm, or L298N motor won\'t spin when powered by 9V battery..."'
-                    : selectedMode === 'software'
-                      ? 'e.g. "Getting CORS error on submit, or my React navbar overflows on mobile..."'
-                      : 'e.g. "My Arduino LED won\'t turn on" or "My app crashes when clicking Login..."'
+                  : selectedMode === 'build'
+                    ? 'e.g. "Teach me how to build this solar project from scratch with ESP32 code and wiring..."'
+                    : selectedMode === 'hardware'
+                      ? 'e.g. "ESP32 ultrasonic sensor shows 0cm, or L298N motor won\'t spin when powered by 9V battery..."'
+                      : selectedMode === 'software'
+                        ? 'e.g. "Getting CORS error on submit, or my React navbar overflows on mobile..."'
+                        : 'e.g. "My Arduino LED won\'t turn on" or "My app crashes when clicking Login..."'
               }
               value={textContent}
               onChange={e => setTextContent(e.target.value)}
@@ -484,10 +497,18 @@ export default function Verify() {
             {loading ? (
               <>
                 <div className="flex gap-1"><span className="typing-dot" /><span className="typing-dot" /><span className="typing-dot" /></div>
-                <span>{isAuthenticity ? 'Analyzing content…' : 'Diagnosing your project…'}</span>
+                <span>
+                  {isAuthenticity
+                    ? 'Analyzing content…'
+                    : selectedMode === 'build'
+                      ? 'Generating Build-From-Scratch Guide…'
+                      : 'Diagnosing your project…'}
+                </span>
               </>
             ) : isAuthenticity ? (
               <><span>🛡️</span><span>Run Authenticity Check</span></>
+            ) : selectedMode === 'build' ? (
+              <><span>📐</span><span>Teach Me How to Build It</span></>
             ) : (
               <><span>◉</span><span>Diagnose &amp; Guide Me</span></>
             )}
@@ -680,11 +701,40 @@ export default function Verify() {
 
                   <p className="text-white/70 text-xs sm:text-sm leading-relaxed">{result.summary}</p>
 
-                  {/* Root Cause Highlight */}
+                  {/* Architecture / Working Principle Overview */}
+                  {result.architecture_overview && (
+                    <div className="rounded-xl p-3 bg-purple-500/[0.08] border border-purple-500/25">
+                      <p className="text-[10px] font-outfit uppercase tracking-widest text-purple-300 font-semibold mb-1">
+                        How It Works (System Architecture)
+                      </p>
+                      <p className="text-white/85 text-xs sm:text-sm leading-relaxed">{result.architecture_overview}</p>
+                    </div>
+                  )}
+
+                  {/* Root Cause / Key Engineering Principle */}
                   {result.root_cause && (
                     <div className="rounded-xl p-3 bg-cyan-500/[0.07] border border-cyan-500/20">
-                      <p className="text-[10px] font-outfit uppercase tracking-widest text-cyan-300/90 font-semibold mb-1">Most Likely Root Cause</p>
+                      <p className="text-[10px] font-outfit uppercase tracking-widest text-cyan-300/90 font-semibold mb-1">
+                        {result.mode === 'build' ? 'Key Engineering Principle' : 'Most Likely Root Cause'}
+                      </p>
                       <p className="text-white/85 text-xs sm:text-sm leading-relaxed">{result.root_cause}</p>
+                    </div>
+                  )}
+
+                  {/* Bill of Materials / Prerequisites */}
+                  {result.bom_or_prerequisites?.length > 0 && (
+                    <div className="rounded-xl p-3 bg-emerald-500/[0.06] border border-emerald-500/20">
+                      <p className="text-[10px] font-outfit uppercase tracking-widest text-emerald-300 font-semibold mb-2">
+                        {result.project_type === 'software' ? 'Prerequisites & Tech Stack' : 'Components Required (Bill of Materials)'}
+                      </p>
+                      <ul className="space-y-1.5">
+                        {result.bom_or_prerequisites.map((item, i) => (
+                          <li key={i} className="text-xs text-white/85 flex items-start gap-2">
+                            <span className="text-emerald-400 font-bold">•</span>
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
                   )}
 

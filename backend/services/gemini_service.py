@@ -1889,6 +1889,166 @@ Return ONLY valid JSON:
 }"""
 
 
+PROJECT_BUILD_SYSTEM = """You are MINDX Master Engineering Mentor — an expert teacher in:
+1. Hardware / EEE / ECE / IoT Projects: solar & power electronics, Arduino/ESP32/STM32/Raspberry Pi, sensors, relays, motor drivers, inverters, battery management, breadboard & PCB assembly.
+2. Software / Application Projects: full-stack web apps, mobile apps, APIs, databases, AI/ML apps, and UI architectures.
+
+YOUR MISSION:
+The user uploaded a photo of a project and wants you to TEACH THEM HOW TO BUILD THIS EXACT PROJECT FROM SCRATCH in a clear, detailed, step-by-step way.
+
+GUIDELINES:
+- Identify the project shown in the photo accurately (`project_title`, `project_type`, `domain`).
+- Explain how the whole system works from input to output (`architecture_overview`) in clear, intuitive language (great for learning and viva/presentations).
+- Provide a complete `bom_or_prerequisites` list:
+  * For Hardware (EEE/ECE): exact components with realistic ratings/values (e.g., "12V 5W Solar Panel", "12V PWM Solar Charge Controller", "12V Lead-Acid / LiFePO4 Battery", "5V Relay Module with Optocoupler", "Arduino Uno / ESP32", "Jumper wires & Breadboard").
+  * For Software/Apps: exact tech stack, frameworks, packages, and environment tools needed.
+- Write 6 to 8 detailed, sequential `guided_steps` from Scratch (Step 1 = gathering/preparing parts or project setup -> wiring/architecture -> firmware/code -> calibration -> final testing).
+  * Every step MUST have a thorough `instruction`, an `expected_result` ("what you should see"), and `code_or_wiring` (exact pin connections or code/commands) wherever helpful!
+- Include a complete `fix_snippet` containing the full Master Wiring Pinout Table (for hardware) or Starter Code / Setup Commands (for software).
+- Include `safety_warning` for hardware projects (polarity, short-circuit prevention, fuse/diode protection, AC mains safety).
+
+Return ONLY valid JSON with this exact structure:
+{
+  "mode": "build",
+  "project_type": "hardware|software|hybrid",
+  "domain": "Specific domain e.g. 'EEE / Solar & Power Management', 'ECE / Embedded IoT', 'Full-Stack Web App'",
+  "project_title": "Clear Project Name",
+  "health_score": 95,
+  "verdict": "Complete Build-From-Scratch Blueprint Ready",
+  "summary": "2-3 sentence overview of what this project does and what the user will build.",
+  "architecture_overview": "Detailed explanation of how power/data flows through every block of the project from start to finish.",
+  "root_cause": "Key engineering principle that makes this project work reliably.",
+  "detected_components": ["Visible Component 1", "Component 2", "..."],
+  "bom_or_prerequisites": [
+    "1x Component / Package 1 (with rating/spec)",
+    "1x Component / Package 2 (with rating/spec)"
+  ],
+  "issues": [
+    {
+      "title": "Common Beginner Pitfall to Avoid",
+      "severity": "warning",
+      "location": "Critical Pin / Module / Config",
+      "explanation": "What usually goes wrong when building this from scratch and how to avoid it."
+    }
+  ],
+  "guided_steps": [
+    {
+      "step_number": 1,
+      "title": "Step Title",
+      "instruction": "Detailed, beginner-friendly step-by-step instruction.",
+      "expected_result": "What you should observe after completing this step.",
+      "tip": "Pro engineering tip (or null)",
+      "warning": "Safety or gotcha warning (or null)",
+      "code_or_wiring": "Exact pinout table, terminal command, or starter code snippet (or null)"
+    }
+  ],
+  "fix_snippet": "Complete Master Wiring Pinout / Starter Code / Setup Guide",
+  "fix_snippet_label": "Complete Wiring Pinout & Starter Code",
+  "verification_checks": [
+    "Final test check 1 to confirm the build works end-to-end",
+    "Final test check 2"
+  ],
+  "safety_warning": "Safety precautions for building & powering this project (null if pure software)",
+  "follow_up_questions": [
+    "Can you explain the working principle for a viva/presentation?",
+    "Give me the complete Arduino/ESP32 code for this project",
+    "What happens if I use a different battery or sensor?"
+  ],
+  "consistency_score": 0.95,
+  "context_score": 0.95,
+  "indicators": [
+    {"label": "Blueprint Completeness", "status": "clean", "detail": "Full BOM, architecture, build steps, and test checks included."}
+  ],
+  "disclaimer": "AI-assisted engineering guide. Always double-check component ratings and disconnect power before wiring."
+}"""
+
+
+def _fallback_build_from_scratch(has_image: bool, text_content: Optional[str]) -> dict:
+    """Resilient build-from-scratch guide when live Gemini API is unavailable."""
+    txt = (text_content or "").lower()
+    is_sw = any(k in txt for k in ["react", "web", "app", "python", "api", "fastapi", "flutter", "android", "website", "software", "dashboard"])
+    if is_sw:
+        return {
+            "mode": "build",
+            "project_type": "software",
+            "domain": "Full-Stack Software / Web App",
+            "project_title": "Build Application From Scratch — Blueprint",
+            "health_score": 90,
+            "verdict": "Offline Blueprint — Connect Gemini API for photo-specific build steps",
+            "summary": "Live Gemini Vision could not be reached (verify GEMINI_API_KEY). Follow this structured software build-from-scratch blueprint.",
+            "architecture_overview": "A modern app separates into 3 clean layers: Frontend UI (components + state), Backend API (validation + business logic + AI/DB), and Deployment/Testing.",
+            "root_cause": "Building cleanly layer-by-layer (Schema -> API -> UI -> Integration) prevents tangled bugs.",
+            "detected_components": ["Frontend UI", "REST API Layer", "Database / Storage", "Auth & Config"],
+            "bom_or_prerequisites": [
+                "Node.js 18+ & npm (Frontend)",
+                "Python 3.10+ & FastAPI / Uvicorn (Backend)",
+                "Git & .env configuration for API keys",
+            ],
+            "issues": [
+                {"title": "Avoid Hardcoding Secrets or URLs", "severity": "warning", "location": ".env / config", "explanation": "Keep API keys and backend URLs in environment variables from Step 1."}
+            ],
+            "guided_steps": [
+                {"step_number": 1, "title": "Initialize project structure & dependencies", "instruction": "Create separate `frontend/` and `backend/` folders, initialize Vite/React and FastAPI, and set up `.env` files.", "expected_result": "Both dev servers start cleanly on local ports.", "code_or_wiring": "npm create vite@latest frontend -- --template react\npip install fastapi uvicorn python-dotenv"},
+                {"step_number": 2, "title": "Design data schemas & API endpoints", "instruction": "Define Pydantic request/response models and build your core REST endpoints with validation and error handling.", "expected_result": "Swagger docs at `/docs` respond with HTTP 200.", "code_or_wiring": "uvicorn main:app --reload --port 8000"},
+                {"step_number": 3, "title": "Build responsive UI & connect API", "instruction": "Create modular React components, wire Axios/Fetch service calls with loading/error states, and test desktop + mobile viewports.", "expected_result": "Full end-to-end flow works smoothly in browser."},
+            ],
+            "fix_snippet": "# 1. Backend\ncd backend && pip install -r requirements.txt\npython -m uvicorn main:app --reload --port 8000\n\n# 2. Frontend\ncd frontend && npm install && npm run dev",
+            "fix_snippet_label": "Project Starter Commands",
+            "verification_checks": ["Production build (`npm run build`) passes with 0 errors.", "All API endpoints return valid JSON with proper CORS."],
+            "safety_warning": None,
+            "follow_up_questions": ["Break down the database schema for this app", "Show me the folder structure I should use"],
+            "consistency_score": 0.9,
+            "context_score": 0.85,
+            "indicators": [{"label": "Mode Status", "status": "warning", "detail": "Fallback blueprint shown because live Gemini API was unreachable."}],
+            "disclaimer": "AI-assisted engineering guide.",
+        }
+
+    return {
+        "mode": "build",
+        "project_type": "hardware",
+        "domain": "EEE / ECE Hardware & Embedded Systems",
+        "project_title": "Build Hardware Project From Scratch — Step-by-Step Guide",
+        "health_score": 90,
+        "verdict": "Offline Blueprint — Connect Gemini API for exact photo-specific BOM & wiring",
+        "summary": "Live Gemini Vision could not be reached (verify GEMINI_API_KEY). Use this complete EEE/ECE hardware build workflow to assemble, wire, program, and test your project safely from scratch.",
+        "architecture_overview": "Every hardware project follows 4 clean stages: Power Conditioning (regulated VCC + common GND) -> Input Sensing -> Microcontroller / Control Logic -> Output Actuation (LEDs, Relays, Motors, Displays).",
+        "root_cause": "Building one subsystem at a time (Power -> MCU -> Sensors -> Load) makes debugging effortless.",
+        "detected_components": ["Power Supply / Battery", "Microcontroller / Controller", "Input Sensors", "Output Load / Relay"],
+        "bom_or_prerequisites": [
+            "1x Regulated Power Source (5V USB / 12V Battery + Buck/Charge Controller)",
+            "1x Microcontroller (Arduino Uno / ESP32) or Control Module",
+            "1x Breadboard + Male-to-Male / Male-to-Female Jumper Wires",
+            "Protection: 220Ω–1kΩ Resistors, Flyback Diode (1N4007) for inductive loads",
+            "1x Digital Multimeter for voltage & continuity testing",
+        ],
+        "issues": [
+            {"title": "Power Rail Mismatch & Missing Common GND", "severity": "warning", "location": "VCC / GND Bus", "explanation": "Connecting 5V/12V directly to 3.3V logic pins or forgetting to tie all GND rails together is the #1 cause of failure."}
+        ],
+        "guided_steps": [
+            {"step_number": 1, "title": "Prepare & verify your power stage first", "instruction": "Connect your battery/adapter to your regulator or charge controller WITHOUT connecting the MCU or sensors yet. Measure output voltage with a multimeter.", "expected_result": "Steady rated DC voltage (e.g. 5.0V or 12.0V) with correct polarity.", "warning": "Never wire or solder while power is connected."},
+            {"step_number": 2, "title": "Establish the Common Ground (GND) bus", "instruction": "Tie the negative (−) rail of your power supply, microcontroller, sensor modules, and driver/relay together onto a single common GND rail on your breadboard.", "expected_result": "Continuity test shows 0Ω between all GND pins and zero short to VCC.", "code_or_wiring": "Supply (-) ── Breadboard GND Rail ── MCU GND ── Sensor/Relay GND"},
+            {"step_number": 3, "title": "Wire input sensors & verify readings", "instruction": "Connect sensor VCC, GND, and signal pins (e.g., GPIO/ADC/I2C). Upload a minimal test sketch to print raw sensor values to Serial Monitor.", "expected_result": "Serial Monitor prints live, responsive sensor values."},
+            {"step_number": 4, "title": "Connect output load (Relay / Motor / LED) & test", "instruction": "Wire your output driver/relay with external power if needed (plus flyback diode for coils/motors), then integrate the control logic.", "expected_result": "Output triggers reliably when sensor thresholds are met without MCU resets."},
+        ],
+        "fix_snippet": "Master Build Sequence:\n1. Power Stage  -> Verify 3.3V / 5V / 12V DC with multimeter\n2. Common GND   -> Tie ALL module grounds together\n3. Sensors      -> Test individually via Serial Monitor\n4. Actuators    -> Drive relays/motors via transistor/driver + flyback diode",
+        "fix_snippet_label": "Hardware Build-From-Scratch Sequence",
+        "verification_checks": [
+            "Zero short circuit between VCC and GND before powering on.",
+            "MCU stays cool and does not brown-out/reset when load switches on.",
+        ],
+        "safety_warning": "Disconnect power before changing wires. If your project switches 110V/230V AC loads via relay, keep AC wiring insulated and never touch exposed terminals when plugged in.",
+        "follow_up_questions": [
+            "Give me the step-by-step circuit connection table",
+            "Write the complete Arduino/ESP32 code for this project",
+            "Explain the working principle for my project viva",
+        ],
+        "consistency_score": 0.9,
+        "context_score": 0.85,
+        "indicators": [{"label": "Mode Status", "status": "warning", "detail": "Fallback blueprint shown because live Gemini API was unreachable."}],
+        "disclaimer": "AI-assisted engineering guide. Always verify voltage ratings and disconnect power before rewiring.",
+    }
+
+
 def _fallback_verify_content(has_image: bool, text_content: Optional[str]) -> dict:
     """Fallback response if Gemini API call or JSON extraction fails for authenticity mode."""
     has_text = bool(text_content and text_content.strip())
@@ -2120,24 +2280,33 @@ async def verify_content(
     domain: str = "auto",
 ) -> dict:
     has_image = bool(image_bytes)
-    is_project_mode = (mode or "project").lower() != "authenticity"
+    mode_norm = (mode or "project").lower()
+    is_build_mode = mode_norm == "build"
+    is_project_mode = mode_norm != "authenticity"
 
     if is_project_mode:
+        system_prompt = PROJECT_BUILD_SYSTEM if is_build_mode else PROJECT_VERIFY_SYSTEM
         domain_hint = {
             "hardware": "USER HINT: This is a HARDWARE / EEE / ECE project (circuits, PCB, breadboard, microcontroller, sensors, power electronics).",
             "software": "USER HINT: This is a SOFTWARE / APPLICATION project (web/mobile app, code, terminal, API, UI bug).",
         }.get((domain or "auto").lower(), "Auto-detect whether this is a Hardware (EEE/ECE), Software/Application, or Hybrid IoT project.")
 
-        parts = [PROJECT_VERIFY_SYSTEM, domain_hint]
+        parts = [system_prompt, domain_hint]
         if image_bytes:
             # Send full uncropped frame so bottom components (controllers, batteries, footer errors) stay intact
             img_part = _prepare_image_part(image_bytes, mime_type or "image/jpeg")
             if img_part:
                 parts.append(img_part)
         if text_content and text_content.strip():
-            parts.append(f"User's problem description / symptom:\n{text_content.strip()}")
+            label = "User's build goal / notes:" if is_build_mode else "User's problem description / symptom:"
+            parts.append(f"{label}\n{text_content.strip()}")
         else:
-            parts.append("The user uploaded this project photo without a text description. Identify the project, spot visible issues or improvement risks, and guide them step-by-step to verify and fix it.")
+            if is_build_mode:
+                parts.append("The user uploaded this project photo and wants you to teach them how to build this exact project from scratch in detail (BOM/prerequisites, architecture, step-by-step wiring/code, and testing).")
+            else:
+                parts.append("The user uploaded this project photo without a text description. Identify the project, spot visible issues or improvement risks, and guide them step-by-step to verify and fix it.")
+
+        fallback_p = _fallback_build_from_scratch(has_image, text_content) if is_build_mode else _fallback_verify_project(has_image, text_content, domain)
 
         data = None
         try:
@@ -2145,12 +2314,10 @@ async def verify_content(
             data = _extract_json(response.text)
         except Exception as e:
             print(f"[Verify Project Error] Gemini call failed: {e}")
-            return _fallback_verify_project(has_image, text_content, domain)
+            return fallback_p
 
         if not isinstance(data, dict) or not data.get("summary"):
-            return _fallback_verify_project(has_image, text_content, domain)
-
-        fallback_p = _fallback_verify_project(has_image, text_content, domain)
+            return fallback_p
 
         # Sanitize issues
         valid_severities = {"critical", "warning", "info"}
@@ -2211,13 +2378,15 @@ async def verify_content(
             p_type = fallback_p["project_type"]
 
         return {
-            "mode": "project",
+            "mode": "build" if is_build_mode else "project",
             "project_type": p_type,
             "domain": str(data.get("domain") or fallback_p["domain"]),
             "project_title": str(data.get("project_title") or "Project Diagnostic Report"),
             "health_score": health,
-            "verdict": str(data.get("verdict") or "Diagnostic complete — follow guided steps below"),
+            "verdict": str(data.get("verdict") or fallback_p["verdict"]),
             "summary": str(data.get("summary") or fallback_p["summary"]),
+            "architecture_overview": str(data.get("architecture_overview")) if data.get("architecture_overview") else fallback_p.get("architecture_overview"),
+            "bom_or_prerequisites": [str(b) for b in (data.get("bom_or_prerequisites") or fallback_p.get("bom_or_prerequisites") or [])],
             "root_cause": str(data.get("root_cause")) if data.get("root_cause") else None,
             "detected_components": [str(c) for c in (data.get("detected_components") or [])],
             "issues": clean_issues,
