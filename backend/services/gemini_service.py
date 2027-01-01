@@ -170,17 +170,17 @@ def _generate_raw_with_fallback(contents, temperature: float = 0.35, max_output_
         to_try = ["gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-flash"]
     to_try = to_try[:4]
 
-    safe_tokens = min(int(max_output_tokens or 8192), 8192)
-    gen_config = genai.GenerationConfig(
-        temperature=temperature,
-        max_output_tokens=safe_tokens,
-    )
     last_error = None
     for model_name in to_try:
+        model_tokens = 24576 if "2.5" in model_name else min(int(max_output_tokens or 8192), 8192)
+        gen_config = genai.GenerationConfig(
+            temperature=temperature,
+            max_output_tokens=model_tokens,
+        )
         try:
             model = genai.GenerativeModel(model_name, generation_config=gen_config)
             res = model.generate_content(contents)
-            print(f"[Gemini Service Raw] Success with '{model_name}'")
+            print(f"[Gemini Service Raw] Success with '{model_name}' (max_tokens={model_tokens})")
             return res
         except Exception as err:
             try:
@@ -815,10 +815,11 @@ MANDATORY 10-SECTION COMPLETE WEBSITE ARCHITECTURE (EVERY BUILD MUST INCLUDE ALL
 DEEP CLIENT-SIDE INTERACTIVITY & VISUAL EXCELLENCE:
 - Every button, nav link, search input, filter chip, sort dropdown, accordion, form, modal, and drawer MUST work end-to-end in JavaScript.
 - CRITICAL SANDBOX NAVIGATION RULE: NEVER use relative page links like `<a href="/about">` or `<a href="about.html">` or unguarded `<form>` submits (which reload the iframe!). Instead, use `<button type="button" onclick="navigateTo('about')">` or `<a href="#about" onclick="event.preventDefault(); navigateTo('about')">` and `onsubmit="event.preventDefault(); ..."` on all forms!
-- JAVASCRIPT RELIABILITY RULE: Define `navigateTo(sectionId)` and core UI handlers FIRST at the top of `<script>`, and wrap optional library init (like Chart.js) in `try { ... } catch(e) {}` so a chart error NEVER breaks navbar buttons or modals! Give every major section a clear `id` (`home`, `about`, `products`, `resources`, `faq`, `contact`).
+- JAVASCRIPT RELIABILITY RULE: Define `navigateTo(sectionId)` and EVERY `onclick` handler function FIRST at the top of `<script>` (`navigateTo`, `openModal`, `closeModal`, `toggleFaq`, `readArticle`, `submitContact`, `toggleCart`, `resetDemo`), and wrap optional chart/init logic in `try { ... } catch(e) {}`. Give every major section a clear `id` (`home`, `about`, `products`, `resources`, `faq`, `contact`) and keep all 10 sections visible in a smooth vertical flow so `navigateTo(id)` scrolls smoothly and highlights the active nav pill without hiding content!
 - Include a working Command Palette (`Ctrl+K` / `Cmd+K`), `localStorage` persistence with "Reset Demo Data", CSV/JSON export where relevant, and toast notifications.
 - Populate with 10–15 rich, realistic domain records — NEVER "Lorem ipsum" or "Coming Soon".
-- Include `<script src="https://cdn.tailwindcss.com"></script>`, Google Fonts (`Plus Jakarta Sans`, `Outfit`, `JetBrains Mono`), and **Chart.js** (`https://cdn.jsdelivr.net/npm/chart.js`) or custom inline SVG charts.
+- Include `<script src="https://cdn.tailwindcss.com"></script>` and Google Fonts (`Plus Jakarta Sans`, `Outfit`, `JetBrains Mono`). Use **custom inline SVG charts** instead of external Chart.js CDN so charts NEVER fail or block JavaScript execution!
+- LAYOUT & CSS SAFETY: Always set `html, body { overflow-x: hidden; max-width: 100%; }` and use `max-w-7xl mx-auto px-4 sm:px-6` containers so sections NEVER split or overflow horizontally.
 - Write complete, un-abbreviated, production-grade HTML/CSS/JS (concise 300–450 lines: render repeated cards, FAQ items, testimonials, and blog posts from JS arrays with `.map().join('')` instead of duplicating HTML blocks so the script NEVER truncates before `</html>`). Must run immediately inside `<iframe srcdoc>` with zero build steps.
 
 Return ONLY the exact delimiter format requested, with complete working HTML/CSS/JS."""
@@ -1659,6 +1660,46 @@ def _build_fallback_app(prompt: str, history: Optional[list] = None) -> dict:
     }
 
 
+def _audit_html_completeness(html: str) -> list:
+    """Return list of missing sections or broken JS handlers in generated HTML."""
+    issues = []
+    low = (html or "").lower()
+    if len(low) < 5500:
+        issues.append("HTML is too brief; expand all 10 sections with rich domain content")
+    for sec in ["about", "faq", "contact", "footer"]:
+        if sec not in low:
+            issues.append(f"Missing '{sec}' section")
+    if "<script" not in low or "</script>" not in low:
+        issues.append("Missing or unclosed <script> block")
+    else:
+        # Verify every onclick="fnName(" has a matching function/const definition
+        called = set(re.findall(r'onclick=["\'](?:event\.preventDefault\(\);\s*)?([a-zA-Z_]\w*)\s*\(', html))
+        for fn in called:
+            if fn in {"alert", "confirm", "console", "window", "document", "history", "location"}:
+                continue
+            if not re.search(rf'(?:function\s+{re.escape(fn)}\b|(?:const|let|var)\s+{re.escape(fn)}\s*=|window\.{re.escape(fn)}\s*=)', html):
+                issues.append(f"Undefined onclick handler: {fn}()")
+    return issues
+
+
+def _repair_html_integrity(html: str) -> str:
+    """Ensure generated HTML has closed script/body/html tags if output approached token limits."""
+    if not html:
+        return html
+    out = html.strip()
+    # Close unclosed <script> if truncated mid-JS
+    if out.lower().count("<script") > out.lower().count("</script>"):
+        last_nl = out.rfind("\n")
+        if last_nl > len(out) - 120 and not out.rstrip().endswith((";", "}", ")")):
+            out = out[:last_nl]
+        out += "\n</script>"
+    if "</body>" not in out.lower():
+        out += "\n</body>"
+    if "</html>" not in out.lower():
+        out += "\n</html>"
+    return out
+
+
 async def generate_app(prompt: str, history: Optional[list] = None) -> dict:
     format_instructions = """
 OUTPUT FORMAT (follow this exact delimiter format — do NOT wrap the HTML in JSON):
@@ -1760,6 +1801,35 @@ Update and improve the complete website code based on the instruction above whil
                 tech_stack = [str(t) for t in (parsed.get("tech_stack") or tech_stack)]
 
         if code_str and ("<html" in code_str.lower() or "<!doctype" in code_str.lower() or "<body" in code_str.lower()):
+            code_str = _repair_html_integrity(code_str)
+            audit_issues = _audit_html_completeness(code_str)
+            if audit_issues and not history:
+                try:
+                    print(f"[Gemini Builder Stage 2 Polish] Fixing {len(audit_issues)} issues: {audit_issues[:4]}")
+                    polish_prompt = f"""You are a principal front-end architect. Upgrade and complete the HTML5 website below so it is 100% finished, bug-free, and production-grade.
+
+FIX THESE SPECIFIC GAPS:
+{chr(10).join('- ' + iss for iss in audit_issues[:8])}
+
+REQUIREMENTS:
+- Keep the exact domain ({app_name}) and design aesthetic.
+- Ensure ALL 10 sections (Header & Navigation, Homepage + Live Interactive App, About, Products/Services, CTAs, Social Proof, Blog/Resources with Read Modal, FAQ Accordion, Contact Form, Footer with Newsletter) are complete and working.
+- Ensure EVERY onclick handler is defined cleanly in <script> and nothing reloads the page.
+- Return ONLY the complete <!DOCTYPE html>...</html> code with no markdown fences.
+
+CURRENT HTML:
+{code_str[:18000]}"""
+                    polish_res = await asyncio.wait_for(
+                        asyncio.to_thread(_generate_raw_with_fallback, polish_prompt, 0.25, 8192),
+                        timeout=60.0,
+                    )
+                    polished_raw = (polish_res.text or "").strip()
+                    p_match = re.search(r"(<!DOCTYPE\s+html[\s\S]*?</html>|<html[\s\S]*?</html>)", polished_raw, re.IGNORECASE)
+                    if p_match and len(p_match.group(1)) > len(code_str) * 0.7:
+                        code_str = _repair_html_integrity(p_match.group(1).strip())
+                except Exception as polish_err:
+                    print(f"[Gemini Builder Stage 2 Polish Skipped] {polish_err}")
+
             return {
                 "app_name": app_name,
                 "description": description,
@@ -4426,6 +4496,35 @@ Build a complete, 100% interactive 10-section website (Homepage + Live Interacti
                 description = str(parsed.get("description") or description)
 
         if code_str and ("<html" in code_str.lower() or "<!doctype" in code_str.lower() or "<body" in code_str.lower()):
+            code_str = _repair_html_integrity(code_str)
+            audit_issues = _audit_html_completeness(code_str)
+            if audit_issues and not history:
+                try:
+                    print(f"[Gemini Builder Stage 2 Polish] Fixing {len(audit_issues)} issues: {audit_issues[:4]}")
+                    polish_prompt = f"""You are a principal front-end architect. Upgrade and complete the HTML5 website below so it is 100% finished, bug-free, and production-grade.
+
+FIX THESE SPECIFIC GAPS:
+{chr(10).join('- ' + iss for iss in audit_issues[:8])}
+
+REQUIREMENTS:
+- Keep the exact domain ({app_name}) and design aesthetic.
+- Ensure ALL 10 sections (Header & Navigation, Homepage + Live Interactive App, About, Products/Services, CTAs, Social Proof, Blog/Resources with Read Modal, FAQ Accordion, Contact Form, Footer with Newsletter) are complete and working.
+- Ensure EVERY onclick handler is defined cleanly in <script> and nothing reloads the page.
+- Return ONLY the complete <!DOCTYPE html>...</html> code with no markdown fences.
+
+CURRENT HTML:
+{code_str[:18000]}"""
+                    polish_res = await asyncio.wait_for(
+                        asyncio.to_thread(_generate_raw_with_fallback, polish_prompt, 0.25, 8192),
+                        timeout=60.0,
+                    )
+                    polished_raw = (polish_res.text or "").strip()
+                    p_match = re.search(r"(<!DOCTYPE\s+html[\s\S]*?</html>|<html[\s\S]*?</html>)", polished_raw, re.IGNORECASE)
+                    if p_match and len(p_match.group(1)) > len(code_str) * 0.7:
+                        code_str = _repair_html_integrity(p_match.group(1).strip())
+                except Exception as polish_err:
+                    print(f"[Gemini Builder Stage 2 Polish Skipped] {polish_err}")
+
             return {
                 "app_name": app_name,
                 "description": description,

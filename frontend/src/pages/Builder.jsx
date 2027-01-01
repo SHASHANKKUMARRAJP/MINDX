@@ -85,7 +85,11 @@ const BUILD_FLOW_STEPS = [
 const withSandboxGuard = (html) => {
   if (!html || typeof html !== 'string') return html
   if (html.includes('__mindxSandboxGuard')) return html
-  const guardScript = `<script>
+  const guardScript = `<style>
+html, body { max-width: 100% !important; overflow-x: hidden !important; box-sizing: border-box; }
+*, *::before, *::after { box-sizing: border-box; }
+</style>
+<script>
 (function(){
   if(window.__mindxSandboxGuard) return;
   window.__mindxSandboxGuard = true;
