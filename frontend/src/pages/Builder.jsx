@@ -82,6 +82,58 @@ const BUILD_FLOW_STEPS = [
   { id: 6, label: 'Live Preview', icon: '▶' },
 ]
 
+const withSandboxGuard = (html) => {
+  if (!html || typeof html !== 'string') return html
+  if (html.includes('__mindxSandboxGuard')) return html
+  const guardScript = `<script>
+(function(){
+  if(window.__mindxSandboxGuard) return;
+  window.__mindxSandboxGuard = true;
+  document.addEventListener('click', function(e){
+    var a = e.target && e.target.closest ? e.target.closest('a') : null;
+    if(!a) return;
+    var href = (a.getAttribute('href') || '').trim();
+    if(!href || href === '#' || href.startsWith('#') || !/^https?:\\/\\//i.test(href)){
+      e.preventDefault();
+      var slug = href.replace(/^#/, '').replace(/^\\//, '').replace(/\\.html?$/i, '').toLowerCase();
+      if(!slug){
+        slug = (a.textContent || '').trim().toLowerCase().split(/\\s+/)[0].replace(/[^a-z0-9]/g, '');
+      }
+      if(slug){
+        var target = document.getElementById(slug)
+          || document.querySelector('[id*="' + slug + '"]')
+          || document.querySelector('[data-page*="' + slug + '"]')
+          || document.querySelector('[data-section*="' + slug + '"]');
+        if(!target){
+          var hs = document.querySelectorAll('section, main > div, h1, h2, h3');
+          for(var i=0;i<hs.length;i++){
+            if((hs[i].textContent||'').toLowerCase().indexOf(slug) !== -1){ target = hs[i]; break; }
+          }
+        }
+        if(target){
+          if(target.classList && target.classList.contains('hidden')) target.classList.remove('hidden');
+          if(target.style && target.style.display === 'none') target.style.display = 'block';
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    } else {
+      a.setAttribute('target', '_blank');
+      a.setAttribute('rel', 'noopener noreferrer');
+    }
+  }, true);
+  document.addEventListener('submit', function(e){
+    if(e.target && e.target.tagName === 'FORM'){
+      e.preventDefault();
+    }
+  }, false);
+})();
+</script>`
+  if (/<\/body>/i.test(html)) {
+    return html.replace(/<\/body>/i, guardScript + '\n</body>')
+  }
+  return html + '\n' + guardScript
+}
+
 export default function Builder() {
   const [mainMode, setMainMode] = useState('build') // 'build' | 'discover' | 'github'
   const [selectedArch, setSelectedArch] = useState('webapp')
@@ -576,7 +628,7 @@ const WEBSITE_SECTIONS = [
                     <div className="w-full bg-[#03060c] flex justify-center">
                       <iframe
                         key={iframeKey}
-                        srcDoc={result.code}
+                        srcDoc={withSandboxGuard(result.code)}
                         title="Generated App Preview"
                         sandbox="allow-scripts allow-modals allow-forms allow-same-origin allow-popups"
                         className="transition-all duration-300"
@@ -1033,7 +1085,7 @@ const WEBSITE_SECTIONS = [
                       </button>
                     </div>
                     <iframe
-                      srcDoc={githubResult.code}
+                      srcDoc={withSandboxGuard(githubResult.code)}
                       title="Generated App Preview"
                       sandbox="allow-scripts allow-modals allow-forms allow-same-origin allow-popups"
                       className="w-full"

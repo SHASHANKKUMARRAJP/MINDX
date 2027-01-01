@@ -150,24 +150,30 @@ def _generate_raw_with_fallback(contents, temperature: float = 0.35, max_output_
 
     discovered = _get_available_models()
     preferred_models = [
+        "gemini-2.5-flash",
+        "models/gemini-2.5-flash",
         "gemini-2.0-flash",
         "models/gemini-2.0-flash",
-        "gemini-1.5-pro",
-        "models/gemini-1.5-pro",
         "gemini-1.5-flash",
         "models/gemini-1.5-flash",
+        "gemini-2.5-pro",
+        "models/gemini-2.5-pro",
+        "gemini-1.5-pro",
+        "models/gemini-1.5-pro",
     ]
     to_try = [m for m in preferred_models if m in discovered]
     for m in discovered:
-        if m not in to_try:
+        ml = m.lower()
+        if m not in to_try and "gemini" in ml and not any(x in ml for x in ["embedding", "imagen", "veo", "aqa", "tts", "audio", "robotics", "computer-use"]):
             to_try.append(m)
-    for m in preferred_models:
-        if m not in to_try:
-            to_try.append(m)
+    if not to_try:
+        to_try = ["gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-flash"]
+    to_try = to_try[:4]
 
+    safe_tokens = min(int(max_output_tokens or 8192), 8192)
     gen_config = genai.GenerationConfig(
         temperature=temperature,
-        max_output_tokens=max_output_tokens,
+        max_output_tokens=safe_tokens,
     )
     last_error = None
     for model_name in to_try:
@@ -808,10 +814,11 @@ MANDATORY 10-SECTION COMPLETE WEBSITE ARCHITECTURE (EVERY BUILD MUST INCLUDE ALL
 
 DEEP CLIENT-SIDE INTERACTIVITY & VISUAL EXCELLENCE:
 - Every button, nav link, search input, filter chip, sort dropdown, accordion, form, modal, and drawer MUST work end-to-end in JavaScript.
+- CRITICAL SANDBOX NAVIGATION RULE: NEVER use relative page links like `<a href="/about">` or `<a href="about.html">` or unguarded `<form>` submits (which reload the iframe!). Instead, use `<button type="button" onclick="navigateTo('about')">` or `<a href="#about" onclick="event.preventDefault(); navigateTo('about')">` and `onsubmit="event.preventDefault(); ..."` on all forms!
 - Include a working Command Palette (`Ctrl+K` / `Cmd+K`), `localStorage` persistence with "Reset Demo Data", CSV/JSON export where relevant, and toast notifications.
 - Populate with 10–15 rich, realistic domain records — NEVER "Lorem ipsum" or "Coming Soon".
 - Include `<script src="https://cdn.tailwindcss.com"></script>`, Google Fonts (`Plus Jakarta Sans`, `Outfit`, `JetBrains Mono`), and **Chart.js** (`https://cdn.jsdelivr.net/npm/chart.js`) or custom inline SVG charts.
-- Write complete, un-abbreviated, production-grade HTML/CSS/JS (500–900+ lines). Must run immediately inside `<iframe srcdoc>` with zero build steps.
+- Write complete, un-abbreviated, production-grade HTML/CSS/JS (concise 350–550 lines using Tailwind utility classes so it never truncates). Must run immediately inside `<iframe srcdoc>` with zero build steps.
 
 Return ONLY the exact delimiter format requested, with complete working HTML/CSS/JS."""
 
@@ -1686,8 +1693,8 @@ Update and improve the complete website code based on the instruction above whil
 
     try:
         response = await asyncio.wait_for(
-            asyncio.to_thread(_generate_raw_with_fallback, full_prompt, 0.35, 16384),
-            timeout=110.0,
+            asyncio.to_thread(_generate_raw_with_fallback, full_prompt, 0.35, 8192),
+            timeout=95.0,
         )
         raw_text = (response.text or "").strip()
 
@@ -1766,9 +1773,10 @@ Update and improve the complete website code based on the instruction above whil
                 "preview_hint": f"Flagship interactive web app for {app_name} ready in Live Sandbox.",
             }
     except Exception as e:
-        print(f"[Gemini Service generate_app] API call failed: {e}. Utilizing fallback website generator.")
+        err_msg = str(e).strip() or type(e).__name__
+        print(f"[Gemini Service generate_app] API call failed ({err_msg}). Utilizing fallback website generator.")
         fb = _build_fallback_app(prompt, history)
-        fb["preview_hint"] = f"Fallback Mode (Gemini error: {str(e)[:120]})"
+        fb["preview_hint"] = f"Fallback Mode (Gemini error: {err_msg[:120]})"
         return fb
 
     fb = _build_fallback_app(prompt, history)
@@ -3759,7 +3767,7 @@ MANDATORY 10-SECTION COMPLETE WEBSITE ARCHITECTURE (INCLUDE ALL 10):
 9. Contact Page / Section: Validated Contact / Support / Contribute form with live confirmation toast.
 10. Footer: Multi-column navigation links, repository links, newsletter signup, and copyright.
 
-Include `<script src="https://cdn.tailwindcss.com"></script>`, Google Fonts (`Plus Jakarta Sans`, `Outfit`, `JetBrains Mono`), and smooth dark glassmorphism styling. Write complete, un-abbreviated HTML/CSS/JS (500–850+ lines) that runs immediately inside `<iframe srcdoc>`."""
+Include `<script src="https://cdn.tailwindcss.com"></script>`, Google Fonts (`Plus Jakarta Sans`, `Outfit`, `JetBrains Mono`), and smooth dark glassmorphism styling. CRITICAL: NEVER use `<a href="/about">` or `<a href="about.html">` or unguarded `<form>` submits (use `onclick="event.preventDefault(); navigateTo('...')"` and `onsubmit="event.preventDefault(); ..."` so nothing ever reloads the iframe). Write complete, un-abbreviated HTML/CSS/JS (concise 350–550 lines using Tailwind utility classes so it never truncates) that runs immediately inside `<iframe srcdoc>`."""
 
 
 def _generate_domain_fallback_html(repo_name: str, owner: str, desc: str, lang: str, files: list) -> Tuple[str, str, list]:
@@ -4368,8 +4376,8 @@ Build a complete, 100% interactive 10-section website (Homepage + Live Interacti
 
     try:
         response = await asyncio.wait_for(
-            asyncio.to_thread(_generate_raw_with_fallback, prompt, 0.35, 16384),
-            timeout=110.0,
+            asyncio.to_thread(_generate_raw_with_fallback, prompt, 0.35, 8192),
+            timeout=95.0,
         )
         raw_text = (response.text or "").strip()
 
